@@ -1607,3 +1607,23 @@ hand-over queue moving cases, this happened more often. Reproduced with two scre
   (EST)" and "Started"; with Due Reminders selected it adds the due reminders and their ETA. File name:
   `PAT_<View>_<date>.xlsx`.
 * Tests: `tests/live_mw_reminders.js`.
+
+## Saves arriving late / lost, the page flashing; maintenance window notice timing; selected tile lining (Dec 1)
+* **Cause found (server):** `st.rerun(scope="fragment")` is refused by Streamlit while the whole page is being run (opening,
+  reconnecting). The app then fell back to re-running the **whole page** — again and again while messages kept coming.
+  Every whole-page run makes Streamlit drop the browser messages that arrive meanwhile (the log line "The fragment with id …
+  does not exist anymore"), so saves waited 10 s or more to be sent again, and the page flashed. Now nothing more is done
+  in that case (`streamlit_app.py` → `_bridge_run`); the browser's next message gets the answer.
+* **Browser (`web/shim.js`):** answers now say which message they are for (`tk`). A request whose message was dropped is
+  sent again as soon as a later message is answered (about 5 s instead of 10 s or more); the server never runs a request
+  twice. A change is written to browser storage before the current step ends — a change made while the page was being
+  closed or refreshed (the page's last save) used to miss storage and was lost. Case changes sent as changed fields
+  (alarms, checklist, notes …) left by a closed page are sent up to 30 minutes later (was 2 minutes, which is why an alarm
+  could be in Case History — those entries are always kept — but not on the case).
+* **Maintenance window notice:** comes **twice** for the case owner — **before the start (default 3 hours)** and **at the
+  exact start** (EST). Each is acknowledged separately and recorded in Case History. The time before the start is set in
+  **Settings → Alarm timing → "Maintenance window notice before start (minutes)"** (0–1440; saved with the alarm settings,
+  `config/alerts.mwLead`).
+* **Selected tile:** a blue lining (outline) and a bar along the bottom show which tile is selected.
+* Tests: `tests/shim_drop_and_close.js` (new), `tests/live_alarm_save.js` (new), `tests/test_frame.py`,
+  `tests/feature_checks.js`, `tests/live_mw_reminders.js`.

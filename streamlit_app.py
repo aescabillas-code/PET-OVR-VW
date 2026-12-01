@@ -1005,7 +1005,7 @@ class Bridge:
         with self.lock:
             res = dict(self.done.get(cid, {}))
             have = dict(self.have.get(cid) or {})
-        out = {**base, "synced": True, "res": res}
+        out = {**base, "synced": True, "res": res, "tk": msg.get("tick")}   # Dec 1: the browser message this answer is for
         # Speed: a collection that changed since the browser last read it is sent right here, so the browser does not
         # have to ask for it (one round trip less before another person's change shows up on screen).
         # Faster still: when the server knows exactly which documents changed since the browser's copy, only those are
@@ -1197,7 +1197,7 @@ def main() -> None:
     if frag is not None:
         frag(lambda: _bridge_run(st, component, bridge))()
     else:
-        _bridge_run(st, component, bridge)
+        _bridge_run(st, component, bridge, in_fragment=False)
 
 
 def _sidebar(st, store, live_problem, store_err, boot) -> None:
@@ -1253,12 +1253,18 @@ def _bridge_run(st, component, bridge: "Bridge", in_fragment: bool = True) -> No
         rerun = False
     st.session_state["last_msg"] = prev
     if rerun:
+        # Dec 1 fix (saves late, the page flashing): st.rerun(scope="fragment") is refused while the whole page is being run
+        # (opening, reconnecting). That used to fall back to re-running the whole page, again and again while messages kept
+        # coming; every whole-page run also made Streamlit drop the browser's messages that arrived meanwhile ("The fragment
+        # ... does not exist anymore"), so saves waited to be sent again. Now nothing more is done then: the browser sends
+        # its next message within a second or two and gets the answer with it (requests are never run twice).
         try:
             st.rerun(scope="fragment")         # only this part again (Streamlit 1.37+)
-        except Exception as ex:  # noqa: BLE001  older Streamlit, or not inside a fragment: the whole page, as before
+        except Exception as ex:  # noqa: BLE001
             if ex.__class__.__name__ in ("RerunException", "StopException") or "Rerun" in ex.__class__.__name__:
                 raise
-            st.rerun()
+            if not in_fragment or getattr(st, "fragment", None) is None:
+                st.rerun()
 
 
 if __name__ == "__main__":
