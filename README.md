@@ -1678,3 +1678,37 @@ hand-over queue moving cases, this happened more often. Reproduced with two scre
   the app.
 * Tests: new `tests/live_bad_dates.js`, `tests/live_open_without_boot.js`; `tests/feature_checks.js`, `tests/test_frame.py`,
   `tests/live_ownership_cover.js`, `tests/live_alarm_save.js`, `tests/live_host.py`.
+
+## White screen while the database is slow (Dec 2, 04:10)
+* **Cause:** when the page opens (or reconnects) Streamlit runs the whole script, and nothing is shown until the app's
+  frame is drawn. Before the frame, the server answered a waiting message, read what changed from MongoDB and waited for
+  the first-answer data. With a slow database that took a long time, and the screen stayed completely white (Streamlit's
+  "running" indicator is hidden on purpose, so nothing showed that it was working).
+* **Now:** in a whole-page run the frame is drawn **at once** with only what is already in memory (no database call, no
+  waiting; `Bridge.reply(..., light=True)`, `MongoStore.cached_versions()`). The page then gets its data through its
+  normal quick messages a second later. The newest-first reads made when the app starts use the `ts` index (created if
+  missing), so MongoDB no longer sorts the whole, growing case-history collection in memory.
+* If the app still has not drawn itself 20 seconds after opening, it shows "PAT is taking longer than usual to start"
+  (with the error, if any) and a Reload button instead of a blank page.
+* Tests: `tests/test_frame.py` (frame drawn without any database call).
+
+## Attendance log-ins in the report; Canceled cases close with fewer fields and no SLA pop-up (Dec 2, 04:30)
+
+* **Log-in times in the attendance report.** Log-ins were missing for three reasons, all fixed:
+  * a log-in with no shift on the schedule at that time (the month's schedule not uploaded yet, a day off, or more than
+    2 hours early) was never recorded. It is now saved under that day's date and listed as "Logged in (no shift on the
+    schedule)". It is not counted as a scheduled shift, so attendance rates are unchanged. If that day's shift is added to
+    the schedule later, the log-in is matched with it;
+  * when the attendance tracking start (`config/att`) had not been saved yet, the report listed nothing. Recorded log-ins
+    are now always listed, and the first agent log-in saves the start date;
+  * the report's attendance details list only included agents who had case activity in the period. It now lists every
+    agent on the schedule, and the report loads the older attendance records when it opens.
+  * Agent Status → Log in time uses the same 2-hour early window as recording, and also shows a log-in with no shift.
+  * Export All → Agent Attendance shows "Logged in (no shift)" for those rows.
+* **Canceled cases.** When the case status is Canceled, closing requires only the case number (Aruba / AT&T / SFDC by
+  case type), Account Name, Case Severity and SLA. Open checklist items, part and CE times and the maintenance window are
+  not required. Closing does not show the SLA met/missed pop-up. The case is saved with `slaNa: {why:'Canceled'}` (a
+  normal case field), Case History says "Canceled case — no SLA result.", and the reports show "Canceled (no SLA)".
+  Reopening clears the mark.
+* **Realtime saving unchanged.** Nothing in the sync, save queue or shim changed. `slaNa` is saved like any other case field.
+* Tests: `tests/feature_checks.js` (Canceled and no-shift log-in checks), new `tests/live_cancel_and_att.js`.

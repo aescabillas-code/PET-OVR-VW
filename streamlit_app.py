@@ -530,6 +530,11 @@ class MongoStore(MemStore):
     def version(self, c: str) -> int:
         return int(self.versions().get(c, 0))
 
+    def cached_versions(self) -> Optional[Dict[str, int]]:
+        """The change counters already in memory (Dec 2: never waits for the database); None before the first read."""
+        with self.lock:
+            return dict(self._vers) if self._vers is not None else None
+
     def _bump(self, c: str, i: Optional[str] = None) -> None:
         from pymongo import ReturnDocument
 
@@ -663,6 +668,14 @@ class MongoStore(MemStore):
             top = BOOT_TOP.get(name)
 
             def load():
+                # Dec 2 (slow opening): "newest first" needs the index on ts — without it MongoDB sorts the whole, ever
+                # growing collection in memory on every read (slow, and refused past its sort-memory limit)
+                if top and (name, "ts") not in self._indexed:
+                    try:
+                        self.db[name].create_index([("ts", -1)])
+                        self._indexed.add((name, "ts"))
+                    except Exception:  # noqa: BLE001
+                        pass
                 cur = self.db[name].find({}).sort("ts", -1).limit(top) if top else self.db[name].find({}).limit(BOOT_LIMIT)
                 return {d["_id"]: {k: v for k, v in d.items() if k not in ("_id", "_updated")} for d in cur}
             docs = self._cached(("boot", name), load)
@@ -923,6 +936,39 @@ class Bridge:
         t.start()
         return t
 
+    def _light(self, msg: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        cv = getattr(self.store, "cached_versions", None)
+        try:
+            vers = cv() if callable(cv) else self.store.versions()
+        except Exception:  # noqa: BLE001
+            vers = None
+        isd = getattr(self.store, "is_down", None)
+        try:
+            down = bool(isd()) if callable(isd) else False
+        except Exception:  # noqa: BLE001
+            down = False
+        base = {"now": now_ms(), "ok": self.err is None and not down, "err": self.err, "store": self.store.kind,
+                "vers": vers, "down": down, "build": getattr(self, "build", "") or APP_BUILD}
+        if not msg:
+            if isinstance(self.store, MemStore) and not hasattr(self.store, "db"):
+                return self.reply(None)            # memory store: everything is instant anyway
+            with self.lock:
+                cur = self._bootz
+            if cur is not None and time.time() - self._bootz_at < BOOT_STALE_S:
+                bv = self.boot_vers()
+                if bv:
+                    base = {**base, "vers": {**(vers or {}), **bv}}
+                return {**base, "synced": False, "res": {}, "boot": None, "bootz": cur[1]}
+            try:
+                self._rewarm()                     # the next page gets it; this one reads its data itself
+            except Exception:  # noqa: BLE001
+                pass
+            return {**base, "synced": False, "res": {}, "boot": None}
+        cid = str(msg.get("cid") or "?")
+        with self.lock:
+            res = dict(self.done.get(cid, {}))
+        return {**base, "synced": True, "res": res}
+
     def boot_vers(self) -> Dict[str, int]:
         """The change counter of each collection in the packed first-answer copy."""
         with self.lock:
@@ -1031,8 +1077,12 @@ class Bridge:
                 self._bootz_at = time.time()
             return bz
 
-    def reply(self, msg: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    def reply(self, msg: Optional[Dict[str, Any]], light: bool = False) -> Dict[str, Any]:
+        """light (Dec 2): only what is already in memory — no database call and no waiting — for the whole-page runs that
+        must draw the app's frame at once."""
         vers: Optional[Dict[str, int]]
+        if light:
+            return self._light(msg)
         try:
             vers = self.store.versions()
         except Exception as ex:  # noqa: BLE001  None: the browser keeps the counters it has (no refresh storm)
@@ -1260,6 +1310,7 @@ def main() -> None:
     # page is redrawn. Older Streamlit versions without fragments simply run the whole script, exactly as before.
     frag = getattr(st, "fragment", None) or getattr(st, "experimental_fragment", None)
     if frag is not None:
+        st.session_state["_pet_full"] = True       # Dec 2: this is a whole-page run (opening, reconnecting, sidebar button)
         frag(lambda: _bridge_run(st, component, bridge))()
     else:
         _bridge_run(st, component, bridge, in_fragment=False)
@@ -1285,11 +1336,17 @@ def _sidebar(st, store, live_problem, store_err, boot) -> None:
 
 def _bridge_run(st, component, bridge: "Bridge", in_fragment: bool = True) -> None:
     prev = st.session_state.get("last_msg")
+    # Dec 2 (white screen, slow database): in a whole-page run (the page opening or reconnecting) nothing is drawn until the
+    # app's frame is. Anything slow before it — answering a waiting message, reading what changed from the database, waiting
+    # for the first-answer data — kept the screen completely white. In such a run the frame is now drawn at once with what
+    # is already in memory; the page's next message (about a second later, in the quick partial runs) gets the rest.
+    full = bool(st.session_state.get("_pet_full")) or not in_fragment
+    st.session_state["_pet_full"] = False
     # Speed: the message the browser just sent is already in the session state when this run starts. Handling it before
     # the page is drawn puts the answer into this same run (one run per request instead of two). If it is not there,
     # the lines below still handle it exactly as before.
     try:
-        early = st.session_state.get("pet_station")
+        early = None if full else st.session_state.get("pet_station")
         if isinstance(early, dict) and early.get("cid") and early.get("tick") is not None:
             if not (prev is not None and early.get("tick") == prev.get("tick") and early.get("cid") == prev.get("cid")):
                 bridge.handle(early)
@@ -1300,7 +1357,7 @@ def _bridge_run(st, component, bridge: "Bridge", in_fragment: bool = True) -> No
     # Steady page (Nov 17): whatever goes wrong on the server, the app's frame is always drawn (an error here would replace
     # the frame with an error box, and the browser would reload the app when it comes back).
     try:
-        reply = bridge.reply(prev)
+        reply = bridge.reply(prev, light=full)
     except Exception as ex:  # noqa: BLE001
         reply = {"now": now_ms(), "ok": False, "err": f"{ex.__class__.__name__}", "store": getattr(bridge.store, "kind", "?"),
                  "vers": None, "down": True, "synced": prev is not None, "res": {}}
@@ -1316,6 +1373,8 @@ def _bridge_run(st, component, bridge: "Bridge", in_fragment: bool = True) -> No
         prev, rerun = absorb(bridge, prev, value, reply)
     except Exception:  # noqa: BLE001
         rerun = False
+    if full and prev is not None and st.session_state.get("last_msg") is not prev:
+        rerun = True                            # the message was handled after the frame was drawn: answer it now
     st.session_state["last_msg"] = prev
     if rerun:
         # Dec 1 fix (saves late, the page flashing): st.rerun(scope="fragment") is refused while the whole page is being run
