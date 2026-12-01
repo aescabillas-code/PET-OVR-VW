@@ -35,6 +35,8 @@ from urllib.parse import quote_plus
 
 ROOT = pathlib.Path(__file__).resolve().parent
 SECRET_KEYS = ("MONGO_URI", "MONGODB_URI", "MONGODB_PASSWORD", "MONGO_PASSWORD", "MONGO_DB", "MONGODB_DB", "PET_APP_PASSWORD")
+BOOT_WAIT_S = 2.0                       # Dec 2: the first answer waits at most this long for the packed first-answer data
+BOOT_STALE_S = 600                      # ... and uses a packed copy up to this old (the page fetches what changed at once)
 BOOT_LIMIT = 3000                       # documents per collection sent with the first render
 BOOT_TOP = {"act": 1000, "cases": 1000}  # growing collections: only the newest N (by ts) go with the first render — what the page shows
 VERS_TTL = 2.0                          # seconds the change counters are served from memory before MongoDB is asked again
@@ -888,6 +890,7 @@ class Bridge:
         self.lock = threading.Lock()
         self._sizes: Dict[Tuple[str, int], int] = {}     # (collection, version) -> JSON size of the whole collection
         self._bootz: Optional[Tuple[Any, str]] = None    # (snapshot, its compressed text): packed once per snapshot
+        self._bootz_at = 0.0                             # when that packed copy was made (Dec 2: first answer never waits long)
         self._warm_t: Optional[threading.Thread] = None
         self._pack_lock = threading.Lock()
 
@@ -908,6 +911,55 @@ class Bridge:
             return
         self._warm_t = threading.Thread(target=self.warm, name="pet-boot-warm", daemon=True)
         self._warm_t.start()
+
+    def _rewarm(self) -> Optional[threading.Thread]:
+        """Read and pack the first-answer data again in the background (one at a time)."""
+        with self.lock:
+            t = self._warm_t
+            if t is not None and t.is_alive():
+                return t
+            t = threading.Thread(target=self.warm, name="pet-boot-warm", daemon=True)
+            self._warm_t = t
+        t.start()
+        return t
+
+    def boot_vers(self) -> Dict[str, int]:
+        """The change counter of each collection in the packed first-answer copy."""
+        with self.lock:
+            cur = self._bootz
+        out: Dict[str, int] = {}
+        try:
+            for c, v in ((cur[0] or {}).items() if cur is not None else []):
+                if isinstance(v, dict) and isinstance(v.get("version"), int):
+                    out[c] = v["version"]
+        except Exception:  # noqa: BLE001
+            return {}
+        return out
+
+    def fast_boot(self, wait: float = BOOT_WAIT_S) -> Optional[str]:
+        """Dec 2 (white screen): the app's frame is only drawn once the first answer is ready, and building that answer used
+        to read every collection from the database first — with a slow database (or a lot of data) the page stayed white
+        for a long time, or did not open at all. Now the first answer uses the packed copy made in the background (it may
+        be a little older: the page then fetches what changed right away, as it always does), waits at most `wait`
+        seconds for one, and otherwise goes without it (the page then reads the data itself, as it did before Nov 24)."""
+        with self.lock:
+            cur, at = self._bootz, self._bootz_at
+        if cur is not None and time.time() - at < BOOT_STALE_S:
+            if time.time() - at > 20:
+                try:
+                    self._rewarm()
+                except Exception:  # noqa: BLE001
+                    pass
+            return cur[1]
+        try:
+            t = self._rewarm()
+            if t is not None:
+                t.join(max(0.0, wait))
+        except Exception:  # noqa: BLE001
+            pass
+        with self.lock:
+            cur = self._bootz
+        return cur[1] if cur is not None else None
 
     def _size(self, c: str, one: Dict[str, Any]) -> int:
         key = (c, int(one.get("version") or 0))
@@ -976,6 +1028,7 @@ class Bridge:
                 return None
             with self.lock:
                 self._bootz = (boot, bz)
+                self._bootz_at = time.time()
             return bz
 
     def reply(self, msg: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -992,15 +1045,27 @@ class Bridge:
         base = {"now": now_ms(), "ok": self.err is None and not down, "err": self.err, "store": self.store.kind,
                 "vers": vers, "down": down, "build": getattr(self, "build", "") or APP_BUILD}
         if not msg:
-            boot = None
-            try:
-                boot = self.store.snapshot()
-            except Exception as ex:  # noqa: BLE001  the browser then simply asks for data the normal way
-                self.err = f"{ex.__class__.__name__}: {str(ex)[:200]}"
-            bz = self.pack_boot(boot)
-            if bz:   # Faster opening (Nov 24): sent compressed (about 8x smaller); the browser unpacks it (web/shim.js)
+            if isinstance(self.store, MemStore) and not hasattr(self.store, "db"):
+                # memory store (tests / no database): reading it is instant
+                boot = None
+                try:
+                    boot = self.store.snapshot()
+                except Exception as ex:  # noqa: BLE001
+                    self.err = f"{ex.__class__.__name__}: {str(ex)[:200]}"
+                bz = self.pack_boot(boot)
+                if bz:   # Faster opening (Nov 24): sent compressed (about 8x smaller); the browser unpacks it (web/shim.js)
+                    return {**base, "synced": False, "res": {}, "boot": None, "bootz": bz}
+                return {**base, "synced": False, "res": {}, "boot": boot}
+            bz = self.fast_boot()
+            if bz:
+                # Dec 2 (realtime): the packed copy can be a few minutes old. The answer then carries the change counters of
+                # that copy (not today's), so the page asks for — and gets — everything that changed since, right away.
+                # With today's counters the page took the older copy as up to date and kept showing old owners / data.
+                bv = self.boot_vers()
+                if bv and isinstance(vers, dict):
+                    base = {**base, "vers": {**vers, **bv}}
                 return {**base, "synced": False, "res": {}, "boot": None, "bootz": bz}
-            return {**base, "synced": False, "res": {}, "boot": boot}
+            return {**base, "synced": False, "res": {}, "boot": None}
         cid = str(msg.get("cid") or "?")
         with self.lock:
             res = dict(self.done.get(cid, {}))

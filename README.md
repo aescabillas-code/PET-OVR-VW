@@ -1653,3 +1653,28 @@ hand-over queue moving cases, this happened more often. Reproduced with two scre
   click a day to see the cases, their owner (and cover), start and end (EST) and status.
 * Tests: `tests/feature_checks.js` (Dec 2 section), new `tests/live_ownership_cover.js`, `tests/test_frame.py`. The older
   hand-over checks and `tests/rules_conflict_check.js` keep testing the hand-over engine with `OWN_KEEP=false`.
+
+## White screen fixed; selected tile garland; Agent Status log-in time; maintenance windows per day in Daily trend and Report builder (Dec 2, 03:30)
+* **White screen — cause found:** since the Eastern Time change (Nov 27, 23:25), one case with a maintenance window date that
+  cannot be shown (a mistyped year, text, an empty or broken value) made the time conversion throw ("Invalid time value"),
+  so **every redraw failed** and the screen stayed white / empty. Reproduced with such data (the Nov 27 afternoon version
+  drew it fine). Now: the time helpers never throw (`tzOff`, `toLIET`, `fmtET`), dates outside 2000–2100 count as "no
+  maintenance window", and a case that still cannot be drawn shows as one short row instead of stopping the list.
+* **Changes not saved — cause found:** a change made while a case's previous save was still waiting (e.g. right after it was
+  added, or after a refresh) could take this screen's own copy as "what the server has", so it looked saved and was never
+  sent. The base is now the server's copy (`applyCases`).
+* **Faster first answer:** the first answer no longer waits for the whole database to be read — it uses the packed copy
+  made in the background (waits at most 2 s, otherwise the page reads the data itself). The copy can be a few minutes old,
+  so the answer carries that copy's change counters and the page fetches everything newer right away (realtime unchanged).
+  At most 40 saves go in one message (a burst follows in the next ones).
+* **Selected tile:** one clean ring (no outline + bar double line). In the Christmas season it wears a garland along the
+  bottom — a vine with leaves, poinsettias and berries — with a single green ring.
+* **Agent & Agent Status:** the "Cases today" counts are replaced by **Log in time** (this shift, from attendance; late
+  log-ins in amber with how late; "Not logged in" / "—" otherwise).
+* **Maintenance windows per day:** the calendar tab is removed. **Reports → Daily trend** has a "Maintenance windows (EST)"
+  column (cases whose window starts that day; hover for the cases and owners) and the Daily Excel adds the count and the
+  cases (owner). **Report builder** has "Maintenance Window Date (EST)" and "Cases Scheduled That Day".
+* The one-time equal distribution uses the cases in the page (the newest 1000) — reading every case at once could overload
+  the app.
+* Tests: new `tests/live_bad_dates.js`, `tests/live_open_without_boot.js`; `tests/feature_checks.js`, `tests/test_frame.py`,
+  `tests/live_ownership_cover.js`, `tests/live_alarm_save.js`, `tests/live_host.py`.
