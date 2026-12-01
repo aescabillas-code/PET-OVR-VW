@@ -192,3 +192,49 @@ def test_first_answer_never_waits_long_for_a_slow_database():
     t1 = _t.time()
     r2 = br.reply(None)
     assert _t.time() - t1 < 0.5 and r2.get("bootz")                     # the next page: at once, with the data
+
+
+def test_whole_page_run_draws_the_frame_without_waiting_for_the_database():
+    """Dec 2 (white screen): in a whole-page run (the page opening / reconnecting) the frame is drawn with what is in memory
+    only — no database call, no waiting for the first-answer data, no handling of a waiting message before it."""
+    calls = []
+
+    class SlowStore(app.MemStore):
+        kind = "mongodb"
+        db = object()
+
+        def versions(self):
+            calls.append("versions")
+            raise AssertionError("no database call before the frame is drawn")
+
+        def cached_versions(self):
+            return {"cases": 3}
+
+        def snapshot(self):
+            calls.append("snapshot")
+            return {}
+
+    class St:
+        def __init__(self):
+            self.session_state = {"_pet_full": True, "pet_station": {"cid": "x", "tick": 9, "reqs": []}}
+            self.fragment = object()
+            self.drawn = None
+
+        def rerun(self, scope=None):
+            raise RuntimeError("RerunData")
+
+    b = app.Bridge(SlowStore())
+    b._rewarm = lambda: None
+    st = St()
+    seen = {}
+
+    def component(reply=None, key=None, default=None):
+        seen["reply"] = reply
+        seen["calls_before"] = list(calls)
+        return None                                        # the frame is new: no value yet
+
+    app._bridge_run(st, component, b)
+    r = seen["reply"]
+    assert seen["calls_before"] == []                      # nothing slow before the frame
+    assert r["vers"] == {"cases": 3} and r["synced"] is False and r.get("boot") is None
+    assert st.session_state["_pet_full"] is False          # the next (partial) runs answer normally

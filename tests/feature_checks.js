@@ -1098,6 +1098,21 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     const mf = A.run("missingFields(getCase('CN-1'))"), hc = String(A.els['case-body'].innerHTML);
     check('Canceled: part ordered, part delivered and CE arrival are not required', !['Part Ordered Time', 'Part Delivered Time', 'CE Arrival Time'].some(x => mf.includes(x)));
     check('Canceled: the three time fields are greyed out', ['pOrd', 'pDel', 'ceArr'].every(k => new RegExp('disabled[^>]*data-dtp="cd-' + k + '"|data-dtp="cd-' + k + '"[^>]*disabled').test(hc)) && hc.includes('not needed (canceled)'));
+    // Dec 2: a Canceled case needs only the case number, account, severity and SLA; closing it shows no SLA met/missed pop-up
+    A.run("(()=>{const c=mkCase('CN-2','On Olga',{});c.caseType='aruba';c.arubaNo='';c.account='';c.sev='';c.slaT='';c.mw=null;c.items.forEach(i=>i.done=false);c.cstatus='Canceled';CASES.push(c)})()");
+    const mc = A.run("missingFields(getCase('CN-2'))");
+    check('Canceled: only case number, account name, severity and SLA are asked for', JSON.stringify(mc) === JSON.stringify(['Aruba Case Number', 'Account Name', 'Case Severity', 'SLA']));
+    A.run("(()=>{const c=getCase('CN-2');c.arubaNo='5300000001';c.account='Acme';c.sev=c.sev||'Sev 3';c.slaT=c.slaT||'NBD'})()");
+    check('... once those four are filled nothing else is required (checklist, times, maintenance window)', A.run("missingFields(getCase('CN-2'))").length === 0 || console.log(A.run("missingFields(getCase('CN-2'))")));
+    A.run("window.__slaShown=0;window.__os=openSla;openSla=function(){__slaShown++;return __os.apply(this,arguments)};closeCaseAct('CN-2');openSla=__os");
+    const cc = J(A.run("JSON.stringify((()=>{const c=getCase('CN-2');return{closed:c.closed,sla:c.sla,na:c.slaNa&&c.slaNa.why,save:SAVEF.includes('slaNa')||CX.includes('slaNa')}})())"));
+    check('closing a Canceled case shows no SLA met/missed pop-up and closes it (with an open checklist)', A.run('__slaShown') === 0 && cc.closed === true && cc.sla === null && cc.na === 'Canceled');
+    check('... the "no SLA" mark is a saved field', cc.save === true);
+    A.run("reopenCase('CN-2')");
+    check('... reopening clears it', A.run("getCase('CN-2').slaNa") === null && A.run("getCase('CN-2').closed") === false);
+    A.run("(()=>{const c=getCase('CN-2');c.cstatus='Resolved'})()");
+    check('a case that is not Canceled still asks for every field', A.run("missingFields(getCase('CN-2'))").length > 4);
+    A.run("CASES.splice(CASES.findIndex(c=>c.id==='CN-2'),1)");
     A.run("cdSet('CN-1','cstatus','Scheduled')");
     check('changing the status back makes them required again', A.run("missingFields(getCase('CN-1'))").includes('CE Arrival Time') && !String(A.els['case-body'].innerHTML).includes('not needed (canceled)'));
   }
@@ -1686,6 +1701,17 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     A.run("window.__k=attId('At Amy',dkey(wall(Date.now())));delete ATT[__k];ATTPEND.clear();delete ATT_MINE[__k];GOT.att=0;ATT_FROM=Date.now()-100*6e4;ME={role:'agent',name:'At Amy'};applyMe();SAVED_PENDING=false;window.__r=recordAtt()");
     // Nov 25: the agent's screen no longer waits for the attendance list (it checks the saved record of the shift itself)
     check('signed in before the attendance list loaded: the log-in is recorded at once (no waiting for the list)', A.run('__r') === true && !!A.run('ATT[__k]&&ATT[__k].in'));
+    // Dec 2: a log-in with no shift on the schedule (e.g. the month's schedule not uploaded) is recorded and listed in the report
+    {
+      const r = J(A.run(`JSON.stringify((()=>{const sv=STAFF;STAFF=STAFF.concat([Object.assign(${JSON.stringify({})},{name:'Ns Nia',role:'agent',sch:{},msch:{}})]);ensureMgrs(STAFF);const p=pers('Ns Nia');p.sch={};p.msch={};
+        const k=attId('Ns Nia',dkey(wall(Date.now())));delete ATT[k];ATTPEND.clear();delete ATT_MINE[k];const me=ME;ME={role:'agent',name:'Ns Nia'};SAVED_PENDING=false;const rec=recordAtt();const a=ATT[k];
+        const l=attOf('Ns Nia',fromLI(ymd(wall(Date.now()))+'T00:00'),Date.now());const all=attListAll({rows:[]}).filter(x=>x.n==='Ns Nia');
+        const si=ATT_SINCE;ATT_SINCE=0;const l0=attOf('Ns Nia',fromLI(ymd(wall(Date.now()))+'T00:00'),Date.now());ATT_SINCE=si;
+        delete ATT[k];ME=me;STAFF=sv;return{rec,in:!!(a&&a.in),ns:!!(a&&a.ns),late:a&&a.late,n:l.list.length,st:l.list[0]&&l.list[0].st,sch:l.sch,all:all.length,n0:l0.list.length}})())`));
+      check('a log-in with no shift on the schedule is recorded (before: dropped, so no log-in time showed)', r.rec === true && r.in && r.ns && r.late === 0);
+      check('... it is listed in the attendance report without counting as a scheduled shift', r.n === 1 && /no shift/.test(r.st) && r.sch === 0 && r.all === 1);
+      check('... log-ins are listed even before the tracking start date is saved', r.n0 === 1);
+    }
     A.run("GOT.att=1");
     A.run("attKeep()");
     check('... with the time the agent signed in (not the time of the check)', A.run("Math.abs(ATT[__k].in-ATT_FROM)<1000") === true && A.run("ATT[__k].late") >= 19 && A.run("ATT[__k].late") <= 21 && A.run("isAbsentNow(pers('At Amy'),simNow())") === false, A.run("JSON.stringify(ATT[__k])"));

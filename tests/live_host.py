@@ -7,6 +7,16 @@ store = app.MemStore(); bridge = app.Bridge(store); prev, last = {}, {}
 # Dec 2: the one-time equal distribution of the active cases counts as already done on a test server (it would otherwise move
 # the test cases between agents at an unpredictable moment); tests/live_ownership_cover.js starts it over on purpose.
 store.put("config", "own2", {"done": True, "at": 1, "by": "live_host"})
+# Dec 2: LIGHT=1 makes the store behave like a freshly started MongoDB server (no change counters in memory yet, first answer
+# from the packed copy) and answers whole-page runs the light way, as streamlit_app does when the page opens
+LIGHT = os.environ.get("LIGHT", "0") == "1"
+if LIGHT:
+    store.db = None
+    _cv = {"n": 0}
+    def _cached_versions():
+        _cv["n"] += 1
+        return None if _cv["n"] < 3 else store.versions()
+    store.cached_versions = _cached_versions
 EARLY = os.environ.get("PET_EARLY", "1") != "0"; NOBOOT = os.environ.get("NOBOOT", "0") == "1"; DELAY = float(os.environ.get("DELAY", "0.05")); L = threading.Lock()
 FE = app.build_frontend()
 PAGE = open(os.path.join(FE, "index.html"), encoding="utf-8").read()
@@ -38,7 +48,7 @@ class H(BaseHTTPRequestHandler):
                 pv = prev.get(sid)
                 if EARLY and isinstance(value, dict) and not (pv is not None and value.get("tick") == pv.get("tick") and value.get("cid") == pv.get("cid")):
                     bridge.handle(value); prev[sid] = value
-                last[sid] = bridge.reply(prev.get(sid)); out = {"reply": last[sid]}
+                last[sid] = bridge.reply(prev.get(sid), light=LIGHT and prev.get(sid) is None); out = {"reply": last[sid]}
                 if NOBOOT and prev.get(sid) is None:   # Dec 2: a first answer without the data (slow database) must still open the app
                     out = {"reply": {**last[sid], "boot": None, "bootz": None}}
             else:
