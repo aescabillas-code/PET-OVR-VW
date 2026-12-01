@@ -1263,7 +1263,12 @@ def _bridge_run(st, component, bridge: "Bridge", in_fragment: bool = True) -> No
         except Exception as ex:  # noqa: BLE001
             if ex.__class__.__name__ in ("RerunException", "StopException") or "Rerun" in ex.__class__.__name__:
                 raise
-            if not in_fragment or getattr(st, "fragment", None) is None:
+            # Dec 2 (slow opening): while the page opens, its first message may arrive during that whole-page run; a
+            # whole-page rerun then answers it at once (as before Dec 1) — but at most once every 5 seconds, so it can
+            # never turn into the loop of whole-page runs that dropped messages.
+            last = st.session_state.get("_full_rr") or 0
+            if not in_fragment or getattr(st, "fragment", None) is None or time.time() - float(last) > 5:
+                st.session_state["_full_rr"] = time.time()
                 st.rerun()
 
 

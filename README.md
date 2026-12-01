@@ -1627,3 +1627,29 @@ hand-over queue moving cases, this happened more often. Reproduced with two scre
 * **Selected tile:** a blue lining (outline) and a bar along the bottom show which tile is selected.
 * Tests: `tests/shim_drop_and_close.js` (new), `tests/live_alarm_save.js` (new), `tests/test_frame.py`,
   `tests/feature_checks.js`, `tests/live_mw_reminders.js`.
+
+## Ownership rules: no hand-over, one-time equal distribution, coordinator cover; maintenance window calendar; faster opening (Dec 2)
+* **Faster opening:** since Dec 1 the page's first message, when it arrived during the whole-page run while the page opened,
+  waited for the next message (about 4 s). It is answered at once again by one whole-page rerun, but at most once every
+  5 seconds, so the loop of whole-page runs fixed on Dec 1 cannot come back (`streamlit_app.py` → `_bridge_run`).
+  Maintenance window times that cannot be read no longer stop the page from drawing.
+* **No more hand-over:** a case stays with its owner until it is closed — no end-of-shift hand-over queue, no balancing, no
+  "hand over my cases" bar. New cases are still assigned automatically (round robin; waiting new cases go to the next agent
+  online) and stay with that first owner. Transfers by hand (with the coordinator's approval) work as before.
+* **One-time equal distribution** (`config/own2`, done once by the screen that runs the automatic assignments): every active
+  case is shared out equally between everyone on the shift schedule except managers (coordinators included). A case keeps
+  its owner while that owner is under the equal share; the others go — nearest alarm / maintenance window first — to someone
+  on shift at that time if possible, with the fewest cases. Older open cases beyond the newest 1000 are read and included.
+  The new owner keeps the case until it is closed.
+* **Coordinator cover (`c.tmp`):** when the case owner is on **PTO or OFF** (rest day on the schedule) and the case has an
+  alarm or a maintenance window start within the day, the case is temporarily given to the coordinator on duty at that time
+  (the current coordinator on duty if on shift then, otherwise the coordinator on shift then) — as soon as it is known, so at
+  least 4 hours before the window and 1 hour before the alarm whenever possible. **The owner stays the case owner.** The
+  coordinator gets a **"🛟 Temporary ownership approval"** notice (like the transfer notice, with Approve / Approve all /
+  Open case); once approved they get that case's alarm and maintenance window pop-ups. A new alarm or window outside that
+  coordinator's shift moves the cover to the coordinator on duty then (approval again). When the owner is on duty again the
+  cover ends and the case is theirs. Every step is written to Case History; the case list and case window show "🛟 name".
+* **Reports → 🗓️ Maintenance window calendar:** a month calendar (EST) with the number of maintenance window starts per day;
+  click a day to see the cases, their owner (and cover), start and end (EST) and status.
+* Tests: `tests/feature_checks.js` (Dec 2 section), new `tests/live_ownership_cover.js`, `tests/test_frame.py`. The older
+  hand-over checks and `tests/rules_conflict_check.js` keep testing the hand-over engine with `OWN_KEEP=false`.
