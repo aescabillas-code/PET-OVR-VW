@@ -4,7 +4,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT = sys.argv[1]; sys.path.insert(0, ROOT)
 import streamlit_app as app
 store = app.MemStore(); bridge = app.Bridge(store); prev, last = {}, {}
-EARLY = os.environ.get("PET_EARLY", "1") != "0"; DELAY = float(os.environ.get("DELAY", "0.05")); L = threading.Lock()
+# Dec 2: the one-time equal distribution of the active cases counts as already done on a test server (it would otherwise move
+# the test cases between agents at an unpredictable moment); tests/live_ownership_cover.js starts it over on purpose.
+store.put("config", "own2", {"done": True, "at": 1, "by": "live_host"})
+EARLY = os.environ.get("PET_EARLY", "1") != "0"; NOBOOT = os.environ.get("NOBOOT", "0") == "1"; DELAY = float(os.environ.get("DELAY", "0.05")); L = threading.Lock()
 FE = app.build_frontend()
 PAGE = open(os.path.join(FE, "index.html"), encoding="utf-8").read()
 HOST = """<!doctype html><html><body style="margin:0"><iframe id="f" src="/app" style="border:0;width:100vw;height:100vh"></iframe><script>
@@ -36,6 +39,8 @@ class H(BaseHTTPRequestHandler):
                 if EARLY and isinstance(value, dict) and not (pv is not None and value.get("tick") == pv.get("tick") and value.get("cid") == pv.get("cid")):
                     bridge.handle(value); prev[sid] = value
                 last[sid] = bridge.reply(prev.get(sid)); out = {"reply": last[sid]}
+                if NOBOOT and prev.get(sid) is None:   # Dec 2: a first answer without the data (slow database) must still open the app
+                    out = {"reply": {**last[sid], "boot": None, "bootz": None}}
             else:
                 prev[sid], rerun = app.absorb(bridge, prev.get(sid), value, last.get(sid) or {}); out = {"rerun": rerun}
         self._send(json.dumps(out), "application/json")

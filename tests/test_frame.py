@@ -165,3 +165,30 @@ def test_one_whole_page_rerun_answers_the_first_message_at_once():
     except RuntimeError:
         pass
     assert st.calls == ["fragment", None] and st.session_state.get("_full_rr")
+
+
+def test_first_answer_never_waits_long_for_a_slow_database():
+    """Dec 2 (white screen): with a slow database the first answer used to wait for every collection to be read, and the
+    app's frame (drawn with that answer) stayed white. Now it waits at most BOOT_WAIT_S, then goes without the data (the
+    page reads it itself); the next page gets the packed copy made in the background at once."""
+    import time as _t
+
+    class SlowStore(app.MemStore):
+        db = object()                     # looks like the MongoDB store
+
+        def snapshot(self):
+            _t.sleep(1.2)
+            return super().snapshot()
+
+    st = SlowStore()
+    st.put("cases", "S1", {"id": "S1", "owner": "Amy"})
+    br = app.Bridge(st)
+    t0 = _t.time()
+    br.fast_boot(wait=0.3)                                                # a very slow database: gives up after 0.3 s
+    r = br.reply(None) if br._bootz else {"bootz": None}
+    took = _t.time() - t0
+    assert took < 1.0 and not r.get("bootz")                              # the frame is drawn without waiting for it
+    br._warm_t.join(5)
+    t1 = _t.time()
+    r2 = br.reply(None)
+    assert _t.time() - t1 < 0.5 and r2.get("bootz")                     # the next page: at once, with the data

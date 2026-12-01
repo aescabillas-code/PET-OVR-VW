@@ -5,7 +5,7 @@
 //   python3 tests/live_host.py . 8842 &   node tests/live_ownership_cover.js 8842 [screenshot-dir]
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 (async () => {
-  const b = await require('./_pw_quiet').launch(); let fails = 0; const errs = []; const check = (n, ok, x) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ? '' : '  ' + String(JSON.stringify(x)).slice(0, 500))); if (!ok) fails++; };
+  const b = await require('./_pw_quiet').launch(); let fails = 0; const errs = []; const check = (n, ok, x, y) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok ? '' : '  ' + String(JSON.stringify(x)).slice(0, 700) + (y ? ' A=' + JSON.stringify(y) : ''))); if (!ok) fails++; };
   const shots = process.argv[3] || '';
   const open = async (vp) => { const ctx = await b.newContext({ viewport: vp || { width: 1440, height: 900 } }); const p = await ctx.newPage(); p.on('pageerror', e => errs.push(String(e).slice(0, 200))); await p.goto('http://127.0.0.1:' + process.argv[2] + '/'); await sleep(3500); return [p, p.frames().find(x => x.url().includes('/app'))]; };
   const until = async (F, fn, arg, n) => { for (let i = 0; i < (n || 80); i++) { if (await F.evaluate(fn, arg)) return i * 250; await sleep(250) } return -1 };
@@ -28,7 +28,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const own = await A.evaluate(() => CASES.filter(c => /^LV-/.test(c.id)).reduce((m, c) => (m[c.owner] = (m[c.owner] || 0) + 1, m), {}));
   check('the active cases are shared out equally once (1–2 each between the 4 people on the schedule)', w >= 0 && Object.values(own).every(v => v >= 1 && v <= 2) && Object.keys(own).length === 4, [own, await A.evaluate(() => JSON.stringify([STAFF.map(p=>p.name+':'+JSON.stringify(p.msch||null)+':'+(p.days||[]).join('')), schedPeople(Date.now()).map(p=>p.name), OWN2])), await A.evaluate(() => CASES.filter(c => /^LV-/.test(c.id)).map(c => c.id + ':' + (c.log || []).filter(l => /Ownership/.test(l.action)).map(l => l.details).join(' | ')))]);
   const [pb, B] = await open(); await B.evaluate(() => { ME = { role: 'agent', coord: true, name: 'Lv Coord' }; SIM_USER = 'Lv Coord'; applyMe(); lpHide(); try { hideWelcome() } catch (e) {} }); await sleep(1200);
-  check('... the other screen sees it done (config/own2) and the same owners', await B.evaluate(o => OWN2 && OWN2.done && JSON.stringify(CASES.filter(c => /^LV-/.test(c.id)).reduce((m, c) => (m[c.owner] = (m[c.owner] || 0) + 1, m), {})) === JSON.stringify(o), own));
+  const srt = o => JSON.stringify(Object.keys(o).sort().map(k => [k, o[k]]));   // the same counts, whatever order the cases came in
+  w = await until(B, o => { const m = CASES.filter(c => /^LV-/.test(c.id)).reduce((m, c) => (m[c.owner] = (m[c.owner] || 0) + 1, m), {}); return !!(OWN2 && OWN2.done) && JSON.stringify(Object.keys(m).sort().map(k => [k, m[k]])) === o }, srt(own));
+  check('... the other screen sees it done (config/own2) and the same owners', w >= 0, [srt(own), await B.evaluate(() => JSON.stringify([OWN2, CASES.filter(c => /^LV-/.test(c.id)).map(c => c.id + ':' + c.owner)]))], await A.evaluate(async () => { const out = []; for (const c of CASES.filter(c => /^LV-/.test(c.id))) { let so = '?'; try { const d = await dbq.collection('cases').doc(c.id).get(); so = d.data().owner } catch (e) { so = 'err' } out.push(c.id + ':' + c.owner + '/srv=' + so + (PEND.has(c.id) ? '(pend)' : '')) } return out.join(' ') + ' | B: ' }) + await B.evaluate(() => JSON.stringify({ vers: claude && 0, boot: window.__petCacheOnly, n: CASES.length })));
   // a case of the owner on PTO with a maintenance window in 2.5 hours
   await A.evaluate(() => { const c = CASES.find(x => x.owner === 'Lv Pto' && !x.closed) || CASES.find(x => /^LV-/.test(x.id)); c.owner = 'Lv Pto'; c.mw = { s: Date.now() + 150 * 60000, e: null, tz: 'ET', by: 'System', ts: Date.now() }; c.items = []; window.__pc = c.id; queueSave(c); RID++; render() });
   const cid = await A.evaluate(() => __pc);
@@ -40,13 +42,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   w = await until(A, id => { const c = getCase(id); return !!(c && c.tmp && c.tmp.st === 'ok') }, cid);
   check('... the other screen gets it within seconds; the case list shows the cover', w >= 0 && await A.evaluate(id => { setDash('active'); return [...document.querySelectorAll('#rows tr')].some(r => r.textContent.includes('🛟 Lv Coord')) }, cid));
   if (shots) await pa.screenshot({ path: shots + '/cover_list.png', clip: { x: 0, y: 300, width: 1440, height: 500 } });
-  // Reports → Maintenance window calendar
-  await A.evaluate(() => { openSettings(); setTabTo('reports'); rptView('mwcal') }); await sleep(500);
+  // Reports → Daily trend: maintenance windows scheduled per day (replaces the calendar, Dec 2 02:40); Agent Status: log-in time
   const key = await A.evaluate(id => toLIET(getCase(id).mw.s).slice(0, 10), cid);
-  check('Reports → Maintenance window calendar shows the day with its count', await A.evaluate(k => { const d = [...document.querySelectorAll('#mwcal .mwc-d')].find(x => (x.getAttribute('onclick') || '').includes(k)); return !!d && /1\s*case/.test(d.textContent) }, key));
-  await A.evaluate(k => [...document.querySelectorAll('#mwcal .mwc-d')].find(x => (x.getAttribute('onclick') || '').includes(k)).click(), key); await sleep(400);
-  check('... clicking the day lists the case, its owner and the start (EST)', await A.evaluate(id => { const t = document.getElementById('mwcal').textContent; return t.includes(id) && t.includes('Lv Pto') && /EST|EDT/.test(t) }, cid));
-  if (shots) await pa.screenshot({ path: shots + '/mw_calendar.png' });
+  await A.evaluate(k => { openSettings(); setTabTo('reports'); RPT.from = k; RPT.to = k; rptView('daily') }, key); await sleep(600);
+  check('Reports → Daily trend shows the maintenance windows scheduled that day (count, case and owner in the tip)', await A.evaluate(id => { const t = document.getElementById('set-body'); const td = [...t.querySelectorAll('td[title]')].find(x => x.title.includes(id)); return t.textContent.includes('Maintenance windows (EST)') && !!td && +td.textContent >= 1 && td.title.includes('Lv Pto') }, cid));
+  if (shots) await pa.screenshot({ path: shots + '/daily_trend_mw.png' });
+  await A.evaluate(() => hide('settings')); await sleep(300);
+  check('Agent & Agent Status shows the log-in time column (no cases today counts)', await A.evaluate(() => { const t = document.getElementById('agent-list').textContent; return /Log in time/.test(t) && !/Cases today/.test(t) && !/\d+ total/.test(t) }));
   check('no browser errors', !errs.length, errs);
   await b.close(); console.log(fails ? 'RESULT: FAIL (' + fails + ')' : 'RESULT: PASS'); process.exit(fails ? 1 : 0);
 })();

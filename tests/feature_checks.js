@@ -1321,7 +1321,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
       check('cases today: hand-over worked (reports), old cases received, new and the total (Nov 27, 20:30)', o.ho === 1 && o.nw === nCy && o.old === 1 && o.total === nCy + 1 && o.auto === undefined, q); }
     A.run("setDash('active');render()");
     const al = String(A.els['agent-list'].innerHTML);
-    check('Agent Status shows old, new and total on one line (Nov 27, 20:30)', /<span class="inline-flex flex-nowrap[^"]*nw">.*>1 old<\/span><span[^>]*>\d+ new<\/span><span[^>]*>\d+ total<\/span>/.test(al), al.slice(0, 400));
+    check('Agent Status shows the log-in time instead of cases today (Dec 2, 02:40)', /<th[^>]*>Log in time<\/th>/.test(al) && !/Cases today/.test(al) && /(🕘 \d\d:\d\d|Not logged in)/.test(al) && !/\d+ new<\/span>/.test(al), al.slice(0, 400));
     // a transfer by hand is in the total but not in "auto"
     A.run("window.__mc=CASES.find(c=>c.owner==='Rr Ana'&&!c.closed);reassign(__mc,'Rr Cy','moved by hand','Jeff Bote');RID++");
     { const o2 = J(A.run("JSON.stringify(dayParts('Rr Cy',simNow()))")), nCy = seq.filter(x => x === 'Rr Cy').length;
@@ -1400,7 +1400,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('her new cases stayed with Amy (5 new + 20 hand-over)', L('Rl Amy') === 25);
     A.run("render()");
     const alh = String(A.els['agent-list'].innerHTML);
-    check('Agent Status shows only the counts (handover worked + new), no share computation', !/÷|Hand-over share/.test(alh) && /old<\/span><span[^>]*>\d+ new<\/span><span[^>]*>\d+ total/.test(alh));
+    check('Agent Status: no share computation; the last column is the log-in time (Dec 2, 02:40)', !/÷|Hand-over share/.test(alh) && /Log in time/.test(alh));
     A.run("CASES.filter(c=>c.owner==='Rl Amy'&&isHo(c)).forEach(c=>c.closed=true);STAFF.push(" + JSON.stringify(ag('Rl Dan', -5, 400)) + ");ME={role:'agent',name:'Rl Dan'};localStorage.setItem('pet_signed_in_at',String(Date.now()));localStorage.removeItem('pat_bal_ok')");
     A.run('balanceCatchUp(true)');
     check('a late agent gets the share of the open hand-over cases: 80 ÷ 6 = 13 (a giver with none open is skipped)', H('Rl Dan') === 13 && H('Rl Amy') === 0, ['Rl Amy', 'Rl Ben', 'Rl Cat', 'Rl Dee', 'Rl Eve', 'Rl Dan'].map(H));
@@ -2369,7 +2369,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     setv('al-lead', '5'); setv('al-snz', '5'); setv('al-mw', '60'); A.run('saveTiming()');
     check('... saving it changes the notice time (and it is saved with the alarm settings)', A.run('MW_LEAD') === 60 * 60000 && A.run("mwnList().length>=0") === true && htmlSrc.includes('mwLead:MW_LEAD/60000') && htmlSrc.includes('MW_LEAD=d.mwLead*60000'));
     A.run("MW_LEAD=180*60000;hide('settings');ME={role:'agent',name:'Mw Amy'};SIM_USER='Mw Amy';applyMe();['MW-9','MW-10'].forEach(id=>{const i=CASES.findIndex(c=>c.id===id);if(i>=0)CASES.splice(i,1)});RID++");
-    check('the selected tile has a lining (outline + bar)', htmlSrc.includes('.stat-sel{box-shadow:0 0 0 2px #0A1C2E,0 6px 14px rgba(15,23,42,.18);outline:3px solid #0066cc!important') && htmlSrc.includes(".stat-sel::before{content:''"));
+    check('the selected tile: one clean ring (no double line); in the Christmas season a garland of vines, leaves, poinsettias and berries (Dec 2)', htmlSrc.includes('html body #stats>div.stat-sel{box-shadow:0 0 0 3px #0066cc,') && !htmlSrc.includes('outline:3px solid #0066cc') && htmlSrc.includes("body.ssn-christmas .stat-sel::before{content:''") && /ssn-christmas \.stat-sel::before\{[^}]*svg\+xml[^}]*%23d6142b/.test(htmlSrc));
     // Nov 27 (20:30): the maintenance window pop-up comes back every time the case is opened until the window is updated
     A.run("ME={role:'agent',name:'Mw Amy'};SIM_USER='Mw Amy';applyMe()");
     check('the maintenance window pop-up shows every time the case is opened until the window is updated', [1, 2, 3].every(() => A.run("mwqClose();hide('case-modal');openId=null;openCaseModal('MW-2');!$('mwq-pop').classList.contains('hidden')") === true));
@@ -2472,15 +2472,38 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('... the case list and case window show the cover', A.run("coverBadge(getCase('PT-1'))").includes('🛟 Co Two'));
     A.run(`(()=>{const p=pers('Ow P');p.msch={};RID++;coverTick(Date.now())})()`);
     check('owner on duty again: the case is back with them (cover ended, logged)', tm('PT-1') === null && tm('PT-2') === null && A.run("getCase('PT-1').log.some(l=>l.action==='Temporary ownership ended')") === true && A.run("getCase('PT-1').owner") === 'Ow P');
-    // (4) Reports → Maintenance window calendar
-    A.run("ME={role:'manager',name:'Jeff Bote'};SIM_USER='Jeff Bote';applyMe();RPT.view='mwcal';MWC={ym:'',day:''}");
+    // (4) maintenance windows scheduled per day: Reports → Daily trend (table + Excel) and the Report builder (Dec 2, 02:40)
+    A.run("ME={role:'manager',name:'Jeff Bote'};SIM_USER='Jeff Bote';applyMe();RID++");
     const key = A.run("toLIET(getCase('PT-3').mw.s).slice(0,10)");
-    const cal = String(A.run('reportsTab()'));
-    check('Reports has a maintenance window calendar with the number of cases per day', cal.includes('🗓️ Maintenance window calendar') && cal.includes('id="mwcal"') && new RegExp("mwcSet\\('day','" + key + "'\\)[^>]*>[\\s\\S]{0,260}>\\d+<span").test(cal));
-    A.run(`MWC.day='${key}'`);
-    const cal2 = String(A.run('reportsTab()'));
-    check('... clicking a day lists those cases with their owner and the start (EST)', cal2.includes('PT-3') && cal2.includes('Ow P') && cal2.includes(A.run("xdtET(getCase('PT-3').mw.s)")));
+    A.run(`RPT.view='daily';RPT.from='${key}';RPT.to='${key}'`);
+    const dh = String(A.run('reportsTab()'));
+    check('Daily trend table has "Maintenance windows (EST)" with the number of cases scheduled that day (case and owner in the tip)', dh.includes('Maintenance windows (EST)</th>') && new RegExp('title="[^"]*PT-3 — Ow P[^"]*">' + A.run("(mwDayMap()['" + key + "']||[]).length") + '</td>').test(dh) && !dh.includes('Maintenance window calendar'), dh.slice(dh.indexOf('Maintenance windows (EST)'), dh.indexOf('Maintenance windows (EST)') + 600));
+    check('... and the Daily Excel report adds the count and the cases (owner)', htmlSrc.includes("'Maintenance windows scheduled (EST)','Cases with a maintenance window (owner)'"));
+    check('Report builder: "Maintenance Window Date (EST)" and "Cases Scheduled That Day"', A.run("RF('mwDay').g(getCase('PT-3'))") === key && A.run("RF('mwDayN').g(getCase('PT-3'))") === A.run("(mwDayMap()['" + key + "']||[]).length") && A.run("(mwDayMap()['" + key + "']||[]).some(c=>c.id==='PT-3')") === true && A.run("RF('mwDayN').l") === 'Cases Scheduled That Day (maintenance windows)', A.run("JSON.stringify([RF('mwDay').g(getCase('PT-3')),RF('mwDayN').g(getCase('PT-3')),RF('mwDayN').l,'"+key+"',Object.keys(mwDayMap()).map(k=>k+':'+mwDayMap()[k].map(c=>c.id).join('/'))])"));
     A.run("STAFF=__oS;CASES.length=0;__oC.forEach(c=>CASES.push(c));COORDS=__oCO;COD=__oCOD;ME=__oMe;SIM_USER=__oSu;absentNow=__oAb;applyMe();OWN_KEEP=false;OWN2_GOT=false;RPT.view='dash';Object.keys(ST).filter(k=>/^(OW|PT)-/.test(k)).forEach(k=>{clearTimeout(ST[k]);ST[k]=0;PEND.delete(k)});RID++");
+  }
+  // ---------- Dec 2 (white screen): one case with a maintenance window date that cannot be shown no longer stops the page ----------
+  {
+    A.run(`(()=>{window.__bdC=CASES.slice();CASES.length=0;const a=(STAFF.find(p=>!isMgr(p))||{name:'X'}).name,n=Date.now();
+      const mk=(id,x)=>{const c=Object.assign(mkCase(id,a,{}),x);CASES.push(c)};
+      mk('BD-1',{mw:{s:1e20,e:null}});mk('BD-2',{mw:{s:'abc'}});mk('BD-3',{mw:{s:n+36e5,tz:'ET'},mwUp:[{s:-1e19,tz:'ET'}]});mk('BD-4',{mw:{s:n-36e5}});mk('BD-5',{});
+      TAB='all';DUEF=false;MWF=false;RID++})()`);
+    let err = ''; try { A.run('render0()') } catch (e) { err = String(e) }
+    const rows = String(A.els['rows'].innerHTML);
+    check('a case with a broken maintenance window date (huge, text, negative) no longer stops the page from drawing (it did since Nov 27, 23:25)', !err && ['BD-1', 'BD-2', 'BD-3', 'BD-4', 'BD-5'].every(id => rows.includes(id)), err || rows.slice(0, 300));
+    check('... such dates count as "no maintenance window" and the time helpers never throw', A.run("mwStart(getCase('BD-1'))") === 0 && A.run("mwStart(getCase('BD-2'))") === 0 && A.run("toLIET(1e20)") === '' && A.run("tzOff(1e20,'America/New_York')") === 0 && A.run("typeof fmtET(-1e19)") === 'string');
+    check('... and one case that cannot be drawn shows a short row instead of breaking the list', A.run("safeRow(c=>{throw new Error('x')})({id:'Z-1'})").includes('Case Z-1 could not be shown'));
+    A.run("CASES.length=0;__bdC.forEach(c=>CASES.push(c));TAB='active';RID++");
+  }
+  // ---------- Dec 2 fix: a change made while a case's first save is still waiting is sent (it looked already saved) ----------
+  {
+    const r = J(A.run(`JSON.stringify((()=>{const keep=CASES.slice(),kr=REAL.cases.slice(),a=(STAFF.find(p=>!isMgr(p))||{name:'X'}).name;
+      const c=mkCase('SV-1',a,{});CASES.push(c);REAL.cases.push(c);const srv=JSON.parse(JSON.stringify(fullDoc(c)));delete APPLIED['SV-1'];delete SRVN['SV-1'];
+      c.owner='Somebody Else';PEND.add('SV-1');   // changed here while the first save is still waiting
+      window.__applyCases({docs:[...REAL.cases.filter(x=>x.id!=='SV-1').map(x=>({id:x.id,data:()=>REALRAW[x.id]||fullDoc(x)})),{id:'SV-1',data:()=>srv}]});
+      const out={base:(APPLIED['SV-1']||{}).owner,srv:(SRVN['SV-1']||{}).owner,local:(getCase('SV-1')||{}).owner};
+      PEND.delete('SV-1');CASES.length=0;keep.forEach(x=>CASES.push(x));REAL.cases=kr;delete APPLIED['SV-1'];delete SRVN['SV-1'];delete REALRAW['SV-1'];return out})())`));
+    check('a change made while the first save is waiting keeps the server copy as its base, so it is sent (before: it looked saved and was lost)', r.local === 'Somebody Else' && r.base !== 'Somebody Else' && r.srv !== 'Somebody Else', r);
   }
   // ---------- only one screen deals the automatic hand-overs at a time ----------
   {

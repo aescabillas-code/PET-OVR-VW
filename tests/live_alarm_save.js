@@ -32,8 +32,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   check('quick changes made just before a refresh are kept', w3 >= 0, await A3.evaluate(() => (getCase('AL-1') || {}).items));
   // the selected tile shows a lining; Alarm timing has the maintenance window setting
   await B.evaluate(() => { lpHide(); setDash('all') }); await sleep(400);
-  const sel = await B.evaluate(() => { const t = document.querySelector('#stats .stat-sel'), s = getComputedStyle(t), a = getComputedStyle(t, '::before'); return { o: s.outlineStyle + ' ' + s.outlineWidth + ' ' + s.outlineColor, bar: a.content !== 'none' && a.height, txt: t.textContent.replace(/\s+/g, ' ').slice(0, 30) } });
-  check('the selected tile has a lining (blue outline and a bar along the bottom)', /solid 3px rgb\(0, 102, 204\)/.test(sel.o) && sel.bar === '5px' && /Total Cases/.test(sel.txt), sel);
+  const sel = await B.evaluate(() => { const t = document.querySelector('#stats .stat-sel'), s = getComputedStyle(t), a = getComputedStyle(t, '::before'); return { sh: s.boxShadow, ol: s.outlineStyle, bg: a.backgroundImage.slice(0, 30), h: a.height, xmas: document.body.classList.contains('ssn-christmas'), txt: t.textContent.replace(/\s+/g, ' ').slice(0, 30) } });
+  check('the selected tile has one ring (no outline / double line) and, in the Christmas season, a garland along the bottom', sel.ol === 'none' && /3px/.test(sel.sh) && /Total Cases/.test(sel.txt) && (sel.xmas ? /svg/.test(sel.bg) && sel.h === '17px' : true), sel);
   if (shots) await pb.screenshot({ path: shots + '/tile_selected.png', clip: { x: 0, y: 120, width: 1440, height: 220 } });
   await B.evaluate(() => { openSettings(); setTabTo('alerts') }); await sleep(400);
   check('Settings → Alarm timing: maintenance window notice before start, default 180 minutes', await B.evaluate(() => { const i = document.getElementById('al-mw'); return !!i && i.value === '180' && /before the start \(default 3 hours/.test(document.getElementById('set-body').textContent) }));
