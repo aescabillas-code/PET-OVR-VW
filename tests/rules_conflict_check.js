@@ -51,6 +51,9 @@ function client(me) {
   vm.runInContext(app, ctx);
   // the app always opens on the profile page and does not restore a saved profile; the test signs in as `me` directly
   vm.runInContext('ME=' + JSON.stringify(me) + ';applyMe();', ctx);
+  // Dec 2: this checks the hand-over engine's invariants (EOS hand-over, queue, balancing). The new rule (no hand-over,
+  // cases stay with their owner) is checked in tests/feature_checks.js and tests/live_ownership_cover.js.
+  vm.runInContext('OWN_KEEP=false;', ctx);
   return { ctx, run: c => vm.runInContext(c, ctx), els };
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));

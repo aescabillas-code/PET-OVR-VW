@@ -47,6 +47,9 @@ function client(me) {
   vm.runInContext(app, ctx);
   // the app always opens on the profile page and does not restore a saved profile; the test signs in as `me` directly
   vm.runInContext('ME=' + JSON.stringify(me) + ';applyMe();', ctx);
+  // Dec 2: the older hand-over / queue checks below test the hand-over engine (still in the page); the new rule (no hand-over,
+  // one-time equal distribution, coordinator cover) is switched on in its own section further down.
+  vm.runInContext('OWN_KEEP=false;', ctx);
   return { ctx, run: c => vm.runInContext(c, ctx), els };
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -1929,7 +1932,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     const ag = (name, a, b, st) => ({ name, role: 'Support', start: T(nowM + a), end: T(nowM + b), days: [1, 1, 1, 1, 1, 1, 1], status: st || 'available' });
     A.run("window.__ao2=ATT_OFF;ATT_OFF=true;window.__stf2=STAFF;window.__cod=COD");
     const st = l => A.run('STAFF=' + JSON.stringify(l) + ';ensureMgrs(STAFF);STAFFLOADED=true');
-    check('3 handlers per case reverted: no handler slots, temporary-ownership requests or Settings switch', !/function (chainOf|hoqChainPick|chainSync|tmpAnswer|tmSet)\(/.test(htmlSrc) && !htmlSrc.includes('id="hoq-chain"') && !htmlSrc.includes('HO_CHAIN') && A.run("CX.includes('tm')||CX.includes('tmp')") === false);
+    check('3 handlers per case reverted: no handler slots or Settings switch (Dec 2: the coordinator cover uses c.tmp — its own rule, checked below)', !/function (chainOf|hoqChainPick|chainSync|tmpAnswer|tmSet)\(/.test(htmlSrc) && !htmlSrc.includes('id="hoq-chain"') && !htmlSrc.includes('HO_CHAIN') && A.run("CX.includes('tm')") === false);
     check('... the hand-over queue deals as before (5 per agent per hour, high priority / overdue / nearest due first)', A.run("HO_BATCH") === 5 && htmlSrc.includes("const r=on.filter(p=>got[p.name]<HO_BATCH&&!hoqBlocked(c,p,+now)).sort("));
     // several transfer requests: Approve all
     st([ag('Ch Apj', -60, 400), ag('Ch Emea2', -60, 400), ag('Ch Cod', -60, 400, 'unavailable')]);
@@ -2422,6 +2425,62 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     const before = pf(); A.run("CASES.forEach(c=>(c.ownh||[]).forEach(o=>{if(o)delete o.m}))"); const after = pf();
     check('Cases today counting does not change the productivity numbers (scorecard and reports)', before === after && before.length > 20 && A.run("getCase('PF-1').ownh.length") >= 2, [before.slice(0, 200), after.slice(0, 200)]);
     A.run("Object.keys(ST).filter(k=>/^(MW|PF)-/.test(k)).forEach(k=>{clearTimeout(ST[k]);ST[k]=0;PEND.delete(k)});mwqClose();STAFF=__mwStf;ME=__mwMe;SIM_USER=__mwSu;applyMe();MWF=false;CASES.length=0;RID++");
+  }
+  // ---------- Dec 2: no hand-over; one-time equal distribution; coordinator cover for owners on PTO / OFF; MW calendar ----------
+  {
+    const T = m => { m = ((m % 1440) + 1440) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
+    const nowM = A.run('minOf(simNow())');
+    const ag = (name, a, b, x) => Object.assign({ name, role: 'Support', start: T(nowM + a), end: T(nowM + b), days: [1, 1, 1, 1, 1, 1, 1], status: 'available' }, x || {});
+    A.run('window.__oS=STAFF;window.__oC=CASES.slice();window.__oCO=COORDS;window.__oCOD=COD;window.__oMe=ME;window.__oSu=SIM_USER;window.__oAb=absentNow');
+    A.run('STAFF=' + JSON.stringify([ag('Ow A', -60, 240), ag('Ow B', -60, 240), ag('Ow C', 300, 780), ag('Co One', -60, 240), ag('Co Two', 300, 780)]) + ';ensureMgrs(STAFF);STAFFLOADED=true;COORDS=["Co One","Co Two"];COD={cur:{n:"Co One",from:Date.now()-36e5},hist:[]};absentNow=()=>false;OWN_KEEP=true;CASES.length=0;RID++');
+    // (1) no hand-over: an agent whose shift ended keeps the case
+    A.run(`(()=>{OWN2={done:true};STAFF.push(${JSON.stringify(ag('Ow Gone', -600, -60))});const c=mkCase('OW-0','Ow Gone',{});CASES.push(c);RID++;eosCheck()})()`);
+    check('no more hand-over: a case stays with its owner after their shift ends (no hand-over queue)', A.run("getCase('OW-0').owner") === 'Ow Gone' && A.run("xferInfo()") === null, A.run("JSON.stringify([getCase('OW-0').owner,getCase('OW-0').log.map(l=>l.action+': '+l.details)])"));
+    A.run("STAFF=STAFF.filter(p=>p.name!=='Ow Gone');CASES.length=0;RID++");
+    // (2) one-time equal distribution
+    A.run(`(()=>{const n=Date.now();for(let i=1;i<=5;i++){const c=mkCase('OW-A'+i,'Ow A',{});CASES.push(c)}for(let i=1;i<=3;i++){const c=mkCase('OW-Q'+i,HOQ,{});c.hoq={from:'Ow Gone',at:n};CASES.push(c)}
+      CASES.forEach(c=>c.items=[]);const q=getCase('OW-Q1');q.items.push({id:'oq',text:'Call',done:false,rem:{at:n+6*36e5,text:'Call',by:'Ow A',setAt:n}});
+      const z=mkCase('OW-X','Ow A',{});z.closed=true;z.closedAt=n;CASES.push(z);OWN2_GOT=true;OWN2={};RID++})()`);
+    const plan = J(A.run("JSON.stringify((()=>{const p=redistPlan(Date.now());return{base:p.base,ppl:p.ppl.map(x=>x.name),moves:p.moves.map(([c,to])=>[c.id,to])}})())"));
+    check('equal distribution: everyone on the schedule except managers takes part (coordinators too)', plan.ppl.sort().join() === 'Co One,Co Two,Ow A,Ow B,Ow C' && plan.base === 1, plan);
+    A.run('redistOnce()');
+    const cnt = J(A.run("JSON.stringify(CASES.filter(c=>!c.closed).reduce((m,c)=>(m[c.owner]=(m[c.owner]||0)+1,m),{}))"));
+    check('... 8 active cases between 5 people: 1 or 2 each, nobody left in the hand-over queue, closed cases untouched', Object.keys(cnt).length === 5 && Object.values(cnt).every(v => v === 1 || v === 2) && !cnt[A.run('HOQ')] && A.run("getCase('OW-X').owner") === 'Ow A', cnt);
+    check('... the owner keeps cases up to the share (Ow A keeps 2 of 5)', cnt['Ow A'] === 2, cnt);
+    check('... a case with an alarm goes to someone on shift at that time if possible (alarm in 6 h → Ow C / Co Two)', ['Ow C', 'Co Two'].includes(A.run("getCase('OW-Q1').owner")), A.run("getCase('OW-Q1').owner"));
+    check('... done once: saved in config/own2, the moves are logged, and a second run moves nothing', A.run('OWN2.done') === true && A.run("getCase('OW-A5').log.some(l=>l.action==='Ownership transferred'&&/One-time equal distribution/.test(l.details))||getCase('OW-A1').log.some(l=>l.action==='Ownership transferred'&&/One-time equal distribution/.test(l.details))") === true && A.run("(()=>{const b=JSON.stringify(CASES.map(c=>c.owner));const c=mkCase('OW-N','Ow A',{});CASES.push(c);redistOnce();const a=JSON.stringify(CASES.filter(x=>x.id!=='OW-N').map(c=>c.owner));return a===b&&getCase('OW-N').owner==='Ow A'})()") === true);
+    // (3) cover: owner on PTO with a maintenance window / alarm within the day
+    A.run(`(()=>{CASES.length=0;const n=Date.now(),k=dkey(wall(n));STAFF.push(${JSON.stringify(ag('Ow P', -60, 240))});const p=pers('Ow P');p.msch={};p.msch[k]='PTO';p.msch[dkey(wall(n+864e5))]='PTO';
+      const a=mkCase('PT-1','Ow P',{account:'Store P1'});a.mw={s:n+150*60000,e:null,tz:'ET',by:'System',ts:n};CASES.push(a);
+      const b=mkCase('PT-2','Ow P',{});b.items.push({id:'pa',text:'Call',done:false,rem:{at:n+30*60000,text:'Call',by:'Ow P',setAt:n}});CASES.push(b);
+      const c=mkCase('PT-3','Ow P',{});c.mw={s:n+8*36e5,e:null,tz:'ET',by:'System',ts:n};CASES.push(c);
+      const d=mkCase('PT-4','Ow P',{});d.mw={s:n+30*36e5,e:null,tz:'ET',by:'System',ts:n};CASES.push(d);
+      const e=mkCase('PT-5','Ow A',{});e.mw={s:n+60*60000,e:null,tz:'ET',by:'System',ts:n};CASES.push(e);[a,c,d,e].forEach(x=>x.items=[]);b.items=b.items.filter(i=>i.id==='pa');RID++;coverTick(n)})()`);
+    const tm = id => J(A.run(`JSON.stringify(getCase('${id}').tmp||null)`));
+    check('owner on PTO + maintenance window within the day: temporarily to the coordinator on duty, waiting for approval; owner unchanged', (t => t && t.n === 'Co One' && t.st === 'pend' && t.kind === 'mw')(tm('PT-1')) && A.run("getCase('PT-1').owner") === 'Ow P' && A.run("getCase('PT-1').log.some(l=>l.action==='Temporary ownership requested')") === true, JSON.stringify([tm('PT-1'),A.run("JSON.stringify([offRest(pers('Ow P'),Date.now()),schedVal(pers('Ow P'),wall(new Date())),codFor(Date.now()+150*60000),caseTrigs(getCase('PT-1'),Date.now()-1800000,Date.now()+864e5)])")]));
+    check('... an alarm within the day too (kind alarm)', (t => t && t.n === 'Co One' && t.kind === 'alarm')(tm('PT-2')), tm('PT-2'));
+    check('... a window outside the current coordinator\'s shift goes to the coordinator on duty then (Co Two)', (t => t && t.n === 'Co Two')(tm('PT-3')), tm('PT-3'));
+    check('... nothing for a window more than a day away, or when the owner is working', tm('PT-4') === null && tm('PT-5') === null);
+    A.run("ME={role:'agent',coord:true,name:'Co One'};SIM_USER='Co One';applyMe();tmpRender()");
+    { const h = String(A.run("$('tmp-pop').innerHTML")); check('the coordinator gets a notice like the transfer notice, with Approve / Approve all', h.includes('Temporary ownership approval (') && h.includes("tmpApprove('PT-1')") && A.run("$('tmp-pop').classList.contains('hidden')") === false, h.slice(0, 200)); }
+    A.run("tmpApprove('PT-1')");
+    check('... approving: recorded in the case; the coordinator now gets its alarms and maintenance window notices', (t => t && t.st === 'ok' && t.by === 'Co One')(tm('PT-1')) && A.run("getCase('PT-1').log.some(l=>l.action==='Temporary ownership approved')") === true && A.run("coverMine(getCase('PT-1'))") === true && A.run("mwnList().some(c=>c.id==='PT-1')") === true && htmlSrc.includes("||coverMine(c))remQueue.push"));
+    A.run("tmpApproveAll()");
+    check('... Approve all handles the rest of their requests', tm('PT-2').st === 'ok' && A.run("tmpList().length") === 0);
+    A.run("(()=>{getCase('PT-1').mw.s=Date.now()+8*36e5;RID++;coverTick(Date.now())})()");
+    check('... a new window time outside that coordinator\'s shift moves the cover to the next coordinator on duty (approval again)', (t => t && t.n === 'Co Two' && t.prev === 'Co One' && t.st === 'pend')(tm('PT-1')), tm('PT-1'));
+    check('... the case list and case window show the cover', A.run("coverBadge(getCase('PT-1'))").includes('🛟 Co Two'));
+    A.run(`(()=>{const p=pers('Ow P');p.msch={};RID++;coverTick(Date.now())})()`);
+    check('owner on duty again: the case is back with them (cover ended, logged)', tm('PT-1') === null && tm('PT-2') === null && A.run("getCase('PT-1').log.some(l=>l.action==='Temporary ownership ended')") === true && A.run("getCase('PT-1').owner") === 'Ow P');
+    // (4) Reports → Maintenance window calendar
+    A.run("ME={role:'manager',name:'Jeff Bote'};SIM_USER='Jeff Bote';applyMe();RPT.view='mwcal';MWC={ym:'',day:''}");
+    const key = A.run("toLIET(getCase('PT-3').mw.s).slice(0,10)");
+    const cal = String(A.run('reportsTab()'));
+    check('Reports has a maintenance window calendar with the number of cases per day', cal.includes('🗓️ Maintenance window calendar') && cal.includes('id="mwcal"') && new RegExp("mwcSet\\('day','" + key + "'\\)[^>]*>[\\s\\S]{0,260}>\\d+<span").test(cal));
+    A.run(`MWC.day='${key}'`);
+    const cal2 = String(A.run('reportsTab()'));
+    check('... clicking a day lists those cases with their owner and the start (EST)', cal2.includes('PT-3') && cal2.includes('Ow P') && cal2.includes(A.run("xdtET(getCase('PT-3').mw.s)")));
+    A.run("STAFF=__oS;CASES.length=0;__oC.forEach(c=>CASES.push(c));COORDS=__oCO;COD=__oCOD;ME=__oMe;SIM_USER=__oSu;absentNow=__oAb;applyMe();OWN_KEEP=false;OWN2_GOT=false;RPT.view='dash';Object.keys(ST).filter(k=>/^(OW|PT)-/.test(k)).forEach(k=>{clearTimeout(ST[k]);ST[k]=0;PEND.delete(k)});RID++");
   }
   // ---------- only one screen deals the automatic hand-overs at a time ----------
   {

@@ -131,8 +131,37 @@ def test_no_whole_page_rerun_loop_when_fragment_rerun_is_refused():
     b = app.Bridge(app.MemStore())
     st = St()
     msg = {"cid": "x", "tick": 5, "reqs": [{"id": 1, "op": "put", "a": {"c": "cases", "id": "R1", "data": {"ts": 1}}}]}
+    st.session_state["_full_rr"] = __import__("time").time()   # a whole-page rerun was just done (Dec 2: at most one per 5 s)
     app._bridge_run(st, lambda reply=None, key=None, default=None: msg, b)   # a new message after the frame was drawn
-    assert st.calls == ["fragment"]                       # no whole-page rerun
+    assert st.calls == ["fragment"]                       # no second whole-page rerun
     assert b.store.get("cases", "R1") is not None         # the save was still done
     r = b.reply(st.session_state["last_msg"])
     assert r["tk"] == 5 and "1" in r["res"]               # the next answer delivers it and says which message it is for
+
+
+def test_one_whole_page_rerun_answers_the_first_message_at_once():
+    """Dec 2 (slow opening): the first message that arrives during the whole-page run when the page opens is answered by
+    one whole-page rerun (as before Dec 1), but not again within 5 seconds."""
+    class StreamlitAPIException(Exception):
+        pass
+
+    class St:
+        def __init__(self):
+            self.session_state = {}
+            self.calls = []
+            self.fragment = object()
+
+        def rerun(self, scope=None):
+            self.calls.append(scope)
+            if scope == "fragment":
+                raise StreamlitAPIException("not allowed during a full-app rerun")
+            raise RuntimeError("RerunData")
+
+    b = app.Bridge(app.MemStore())
+    st = St()
+    msg = {"cid": "x", "tick": 1, "reqs": []}
+    try:
+        app._bridge_run(st, lambda reply=None, key=None, default=None: msg, b)
+    except RuntimeError:
+        pass
+    assert st.calls == ["fragment", None] and st.session_state.get("_full_rr")
