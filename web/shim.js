@@ -91,7 +91,9 @@
     });
     /* a message with saves carries only the saves, so its answer comes straight back (no waiting behind reads) */
     var tk = ++TICK;
-    (ws.length ? ws : ls.slice(0, 4).concat(gs.slice(0, 25))).forEach(function (p) { p.sent = now; p.tk = tk; reqs.push({ id: p.id, op: p.op, a: p.a }); });
+    /* Dec 2: at most 40 saves per message (a burst of hundreds — e.g. many cases moved at once — used to go in one message,
+       keeping the server busy for everyone); the rest follow in the next messages */
+    (ws.length ? ws.slice(0, 40) : ls.slice(0, 4).concat(gs.slice(0, 25))).forEach(function (p) { p.sent = now; p.tk = tk; reqs.push({ id: p.id, op: p.op, a: p.a }); });
     AWAIT = now;
     send('streamlit:setComponentValue', { value: { cid: CID, tick: tk, reqs: reqs, ack: ACK.splice(0), have: haveVers() }, dataType: 'json' });
   }
