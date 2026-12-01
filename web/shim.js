@@ -32,7 +32,7 @@
 })();
 /* END STORAGE FALLBACK */
 (function () {
-  var POLL = 1000, HOLD = 4000, TIMEOUT = 25000, MAX_ASSET = 10 * 1024 * 1024;
+  var POLL = 1000, HOLD = 4000, LASTTK = 0, TIMEOUT = 25000, MAX_ASSET = 10 * 1024 * 1024;
   /* Connection resilience: a save is never dropped because the database or the connection hiccups. It is kept (also in
    * this browser's storage, so even a page reload does not lose it) and sent again with a short back-off until it is saved. */
   var WRITE_OPS = { put: 1, patch: 1, delete: 1, asset_put: 1, asset_del: 1 }, WRITE_MAX = 15 * 60000, OUTBOX = 'pet_outbox', DOWN = false;
@@ -83,12 +83,17 @@
     Object.keys(PEND).forEach(function (k) {
       var p = PEND[k];
       if (p.after && now < p.after) return;                                       // waiting before trying again
-      if (!p.sent || now - p.sent > 10000) (p.w ? ws : p.op === 'list' ? ls : gs).push(p);
+      /* Dec 1: a message Streamlit dropped (it happens while the whole page is re-run) is sent again sooner:
+         the answers say which message they are for (tk): as soon as a later message is answered while a request sent before it still
+         has no result, that request never reached the server and goes again at once (before: after 10 s). The server never
+         runs the same request twice. */
+      if (!p.sent || now - p.sent > 10000 || (p.tk && p.tk <= LASTTK)) (p.w ? ws : p.op === 'list' ? ls : gs).push(p);
     });
     /* a message with saves carries only the saves, so its answer comes straight back (no waiting behind reads) */
-    (ws.length ? ws : ls.slice(0, 4).concat(gs.slice(0, 25))).forEach(function (p) { p.sent = now; reqs.push({ id: p.id, op: p.op, a: p.a }); });
+    var tk = ++TICK;
+    (ws.length ? ws : ls.slice(0, 4).concat(gs.slice(0, 25))).forEach(function (p) { p.sent = now; p.tk = tk; reqs.push({ id: p.id, op: p.op, a: p.a }); });
     AWAIT = now;
-    send('streamlit:setComponentValue', { value: { cid: CID, tick: ++TICK, reqs: reqs, ack: ACK.splice(0), have: haveVers() }, dataType: 'json' });
+    send('streamlit:setComponentValue', { value: { cid: CID, tick: tk, reqs: reqs, ack: ACK.splice(0), have: haveVers() }, dataType: 'json' });
   }
   /* the version of each collection this page already holds: the server sends back only what is newer */
   function haveVers() { var h = {}; try { W.forEach(function (w) { if (w.v != null && (h[w.coll] === undefined || w.v < h[w.coll])) h[w.coll] = w.v; }); Object.keys(BOOT).forEach(function (c) { var b = BOOT[c]; if (b && !b.partial && b.version > 0) h[c] = b.version; }); } catch (e) {} return h; }   // the local copy's version: the server then sends only the documents changed since
@@ -131,7 +136,11 @@
   function obSoon(ms) { var due = Date.now() + ms; if (obT && obDue <= due) return; if (obT) clearTimeout(obT); obDue = due; obT = setTimeout(obFlush, ms); }
   window.__petObFlush = obFlush;
   try { document.addEventListener('visibilitychange', function () { if (document.hidden) obFlush(); }); window.addEventListener('pagehide', obFlush); window.addEventListener('beforeunload', obFlush); } catch (e) {}
-  function obAdd(p) { if (p.op === 'asset_put' || p.op === 'asset_del') return; OBM[p.ob] = { op: p.op, a: p.a, t: Date.now() }; obSoon(20); }
+  /* Dec 1 fix (changes lost after a refresh): a new change is written to browser storage before the current task ends (one
+   * write for a whole burst of changes). Before, it waited 20 ms — a change made while the page was being closed or
+   * reloaded (the last edit, sent by the page's own "closing" step) never reached storage and was lost. */
+  var obMq = false;
+  function obAdd(p) { if (p.op === 'asset_put' || p.op === 'asset_del') return; OBM[p.ob] = { op: p.op, a: p.a, t: Date.now() }; if (obMq) return; obMq = true; var f = function () { obMq = false; obFlush(); }; try { queueMicrotask(f); } catch (e) { Promise.resolve().then(f); } }
   function obDel(p) { if (!p.ob || !OBM[p.ob]) return; delete OBM[p.ob]; obSoon(250); }
   function rpc(op, a, timeout) {
     var loc = localRead(op, a);                                                  // (our own writes come back as a small change, see 'delta')
@@ -165,7 +174,10 @@
     var cur = obRead(); keys.forEach(function (k) { delete cur[k]; }); obWrite(cur);   // each one is re-added under this page while it is sent
     keys.forEach(function (k) {
       var e = o[k];
-      if (!e || !e.op || !WRITE_OPS[e.op] || (now - (e.t || 0) > 2 * 60000 && !(keepIt(e.a) && now - (e.t || 0) < KEEP_MAX))) return;    // too old: newer data may exist (case history and attendance are always sent: each entry is its own record)
+      /* Dec 1: a case change sent as changed fields only (op patch: alarms, checklist, notes …) is sent up to 30 minutes later
+         (the checklist is merged item by item on the server, so it cannot wipe newer changes); a whole-document save, 2 minutes */
+      var age = e ? now - (e.t || 0) : 0, caseFields = !!e && e.op === 'patch' && !!e.a && e.a.c === 'cases';
+      if (!e || !e.op || !WRITE_OPS[e.op] || (age > (caseFields ? 30 * 60000 : 2 * 60000) && !(keepIt(e.a) && age < KEEP_MAX))) return;    // too old: newer data may exist (case history and attendance are always sent: each entry is its own record)
       if (e.a && (e.a.c === 'config' || e.a.c === 'seat' || e.a.c === 'avail')) return;   // settings (the shift schedule, ...) are never replayed: a newer copy may have been saved since (Nov 17)
       rpc(e.op, e.a).then(function () { try { bump(e.a.c); } catch (x) {} }, function () {});
     });
@@ -229,6 +241,7 @@
     if (typeof r.now === 'number') { var sk = r.now - Date.now(); SKEW = SKEW == null ? sk : SKEW * 0.8 + sk * 0.2; }   // the server's clock (Nov 17)
     if (r.boot && (!BOOT_OK || CACHED)) { BOOT = r.boot; BOOT_OK = true; CACHED = false; window.__petCacheOnly = false; }
     else if (CACHED && r.vers) { BOOT = {}; CACHED = false; window.__petCacheOnly = false; }   // no copy came with the answer: the stored one is dropped and everything is read from the server
+    if (typeof r.tk === 'number' && r.tk > LASTTK && r.tk <= TICK) LASTTK = r.tk;
     SYNC = true; AWAIT = 0; readyRes();
     STORE = r.store || STORE;
     DOWN = !!r.down;
