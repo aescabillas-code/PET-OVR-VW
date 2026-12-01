@@ -2321,8 +2321,8 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     const ag = (name, a, b) => ({ name, role: 'Support', start: T(nowM + a), end: T(nowM + b), days: [1, 1, 1, 1, 1, 1, 1], status: 'available' });
     A.run('window.__mwStf=STAFF;window.__mwMe=ME;window.__mwSu=SIM_USER;STAFF=' + JSON.stringify([ag('Mw Amy', -60, 400), ag('Mw Ben', -60, 400)]) + ';ensureMgrs(STAFF);STAFFLOADED=true');
     A.run(`(()=>{CASES.length=0;const M=60000,n=Date.now(),mk=(id,o,s,x)=>{const c=mkCase(id,o,{account:'Acc '+id});if(s!=null)c.mw={s:n+s,e:null,tz:'ET',by:'System',ts:n-36e5};Object.assign(c,x||{});CASES.push(c);return c};
-      mk('MW-1','Mw Amy',null);mk('MW-2','Mw Amy',-60*M);mk('MW-3','Mw Amy',8*M);mk('MW-4','Mw Amy',30*M);mk('MW-5','Mw Amy',-90*M,{closed:true,closedAt:n});mk('MW-6','Mw Amy',-90*M,{csr:true});
-      const u=mk('MW-7','Mw Ben',-3*864e5);u.mwUp=[{s:n+2*36e5,e:null,tz:'ET',by:'Mw Ben',ts:n}];
+      mk('MW-1','Mw Amy',null);mk('MW-2','Mw Amy',-60*M);mk('MW-3','Mw Amy',8*M);mk('MW-4','Mw Amy',240*M);mk('MW-5','Mw Amy',-90*M,{closed:true,closedAt:n});mk('MW-6','Mw Amy',-90*M,{csr:true});
+      const u=mk('MW-7','Mw Ben',-3*864e5);u.mwUp=[{s:n+5*36e5,e:null,tz:'ET',by:'Mw Ben',ts:n}];
       ME={role:'agent',name:'Mw Amy'};SIM_USER='Mw Amy';applyMe();TAB='active';DUEF=false;MWF=false;RID++;render()})()`);
     const stats = String(A.els['stats'].innerHTML);
     check('Maintenance Window Reminder tile sits right after Active Cases (before Due Reminders)', stats.indexOf('Active Cases') < stats.indexOf('Maintenance Window Reminder') && stats.indexOf('Maintenance Window Reminder') < stats.indexOf('Due Reminders') && stats.includes('mwTile()'));
@@ -2342,7 +2342,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('... none for a future window, a closed or a CSR-only case', q1.hid && (A.run("openCaseModal('MW-5');$('mwq-pop').classList.contains('hidden')") === true) && (A.run("openCaseModal('MW-6');$('mwq-pop').classList.contains('hidden')") === true));
     check('... none when the case is reopened by itself after a reload', A.run("hide('case-modal');openId=null;openCaseModal('MW-1',true);$('mwq-pop').classList.contains('hidden')") === true);
     A.run("hide('case-modal');openId=null;mwnRender()");
-    { const h = String(A.run("$('mwn-pop').innerHTML")); check('10 minutes before the start the owner gets a notice (like the transfer notice) with Acknowledge; a start that already passed stays until acknowledged', h.includes('Maintenance window reminder (2)') && h.includes("mwnAck('MW-3')") && h.includes("mwnAck('MW-2')") && h.includes('Acknowledge all (2)') && !h.includes('MW-4') && !h.includes('MW-7') && A.run("$('mwn-pop').classList.contains('hidden')") === false, h.slice(0, 300)); }
+    { const h = String(A.run("$('mwn-pop').innerHTML")); check('before the start (default 3 hours) the owner gets a notice (like the transfer notice) with Acknowledge; a start that already passed stays until acknowledged', h.includes('Maintenance window reminder (2)') && h.includes("mwnAck('MW-3')") && h.includes("mwnAck('MW-2')") && h.includes('Acknowledge all (2)') && !h.includes('MW-4') && !h.includes('MW-7') && A.run("$('mwn-pop').classList.contains('hidden')") === false, h.slice(0, 300)); }
     check('... not on another agent\'s screen', A.run("(()=>{ME={role:'agent',name:'Mw Ben'};SIM_USER='Mw Ben';const l=mwnList().length;ME={role:'agent',name:'Mw Amy'};SIM_USER='Mw Amy';return l})()") === 0);
     A.run("mwnAck('MW-3')");
     check('... Acknowledge is recorded in the case and leaves the notice', A.run("(()=>{const c=getCase('MW-3');return !!(c.mwAck&&c.mwAck.s===c.mw.s&&c.mwAck.by==='Mw Amy'&&c.log.some(l=>l.action==='Maintenance window reminder acknowledged'&&/starts in/.test(l.details)))})()") === true && String(A.run("$('mwn-pop').innerHTML")).includes('Maintenance window reminder (1)') && A.run("CX.includes('mwAck')") === true);
@@ -2351,6 +2351,22 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('... Acknowledge all / the last one closes the notice', A.run("$('mwn-pop').classList.contains('hidden')") === true);
     A.run("getCase('MW-3').mw.s=Date.now()+5*60000;RID++");
     check('... a changed start time brings the notice back', A.run("mwnList().map(c=>c.id).join()") === 'MW-3');
+    // Dec 1: the notice comes twice — MW_LEAD before the start (Alarm timing setting, default 3 hours) and at the exact start
+    check('maintenance window notice: default 3 hours before the start', A.run('MW_LEAD') === 180 * 60000);
+    A.run("(()=>{const c=mkCase('MW-9','Mw Amy',{account:'Acc 9'});c.mw={s:Date.now()+(2*60+50)*60000,e:null,tz:'ET',by:'System',ts:Date.now()};CASES.push(c);const d=mkCase('MW-10','Mw Amy',{});d.mw={s:Date.now()+(3*60+20)*60000,e:null,tz:'ET',by:'System',ts:Date.now()};CASES.push(d);RID++})()");
+    check('... 2 hr 50 min before: notice; 3 hr 20 min before: not yet', A.run("mwnList().map(c=>c.id).includes('MW-9')") === true && A.run("mwnList().map(c=>c.id).includes('MW-10')") === false);
+    A.run("mwnAck('MW-9')");
+    check('... acknowledged before the start: gone until the start', A.run("mwnList().map(c=>c.id).includes('MW-9')") === false && A.run("!!getCase('MW-9').mwAck.pre&&!getCase('MW-9').mwAck.start") === true);
+    A.run("getCase('MW-9').mw.s=Date.now()-1000;getCase('MW-9').mwAck.s=getCase('MW-9').mw.s;RID++");
+    { const h = (A.run('mwnRender()'), String(A.run("$('mwn-pop').innerHTML"))); check('... at the exact start it comes again (second notice)', A.run("mwnList().map(c=>c.id).includes('MW-9')") === true && /🔔 Maintenance window <b>starts now/.test(h), h.slice(0, 200)); }
+    A.run("mwnAck('MW-9')");
+    check('... acknowledged again: both recorded in the case', A.run("mwnList().map(c=>c.id).includes('MW-9')") === false && A.run("getCase('MW-9').log.filter(l=>l.action==='Maintenance window reminder acknowledged').map(l=>/before the start/.test(l.details)?'pre':/at the start/.test(l.details)?'start':'?').sort().join()") === 'pre,start');
+    A.run("ME={role:'manager',name:'Jeff Bote'};SIM_USER='Jeff Bote';applyMe();openSettings();setTabTo('alerts')");
+    check('Settings → Alarm timing has the maintenance window notice time (minutes)', /id="al-mw"[^>]*value="180"/.test(String(A.els['set-body'].innerHTML)) && /Maintenance window notice before start \(minutes\)/.test(String(A.els['set-body'].innerHTML)));
+    setv('al-lead', '5'); setv('al-snz', '5'); setv('al-mw', '60'); A.run('saveTiming()');
+    check('... saving it changes the notice time (and it is saved with the alarm settings)', A.run('MW_LEAD') === 60 * 60000 && A.run("mwnList().length>=0") === true && htmlSrc.includes('mwLead:MW_LEAD/60000') && htmlSrc.includes('MW_LEAD=d.mwLead*60000'));
+    A.run("MW_LEAD=180*60000;hide('settings');ME={role:'agent',name:'Mw Amy'};SIM_USER='Mw Amy';applyMe();['MW-9','MW-10'].forEach(id=>{const i=CASES.findIndex(c=>c.id===id);if(i>=0)CASES.splice(i,1)});RID++");
+    check('the selected tile has a lining (outline + bar)', htmlSrc.includes('.stat-sel{box-shadow:0 0 0 2px #0A1C2E,0 6px 14px rgba(15,23,42,.18);outline:3px solid #0066cc!important') && htmlSrc.includes(".stat-sel::before{content:''"));
     // Nov 27 (20:30): the maintenance window pop-up comes back every time the case is opened until the window is updated
     A.run("ME={role:'agent',name:'Mw Amy'};SIM_USER='Mw Amy';applyMe()");
     check('the maintenance window pop-up shows every time the case is opened until the window is updated', [1, 2, 3].every(() => A.run("mwqClose();hide('case-modal');openId=null;openCaseModal('MW-2');!$('mwq-pop').classList.contains('hidden')") === true));
@@ -2384,9 +2400,9 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
       // the reported problem: a window that passed, updated to a later EST time, kept showing as passed
       A.run("ME={role:'agent',name:'Mw Amy'};SIM_USER='Mw Amy';applyMe();(()=>{const c=mkCase('ET-1','Mw Amy',{account:'Acc ET'});c.mw={s:Date.now()-2*36e5,e:null,tz:'ET',by:'Mw Amy',ts:Date.now()-5*36e5};CASES.push(c);RID++})()");
       check('a passed window is on the tile', A.run("mwPastList().some(c=>c.id==='ET-1')") === true);
-      const etv = A.run("toLIET(Date.now()+3*36e5)");
+      const etv = A.run("toLIET(Date.now()+4*36e5)");
       A.run("openCaseModal('ET-1',true);mwUpd('ET-1')"); setv('mw-us', etv); setv('mw-ue', ''); A.run("mwUpdSave('ET-1');RID++");
-      check('... updated to a later time typed in EST: no longer passed — off the tile, no notice, no pop-up', A.run("mwPastList().some(c=>c.id==='ET-1')") === false && Math.abs(A.run("mwStart(getCase('ET-1'))-(Date.now()+3*36e5)")) < 61000 && A.run("mwCur(getCase('ET-1')).tz") === 'ET' && !A.run("mwnList().some(c=>c.id==='ET-1')") && A.run("hide('case-modal');openId=null;openCaseModal('ET-1');$('mwq-pop').classList.contains('hidden')") === true, etv);
+      check('... updated to a later time typed in EST: no longer passed — off the tile, no notice, no pop-up', A.run("mwPastList().some(c=>c.id==='ET-1')") === false && Math.abs(A.run("mwStart(getCase('ET-1'))-(Date.now()+4*36e5)")) < 61000 && A.run("mwCur(getCase('ET-1')).tz") === 'ET' && !A.run("mwnList().some(c=>c.id==='ET-1')") && A.run("hide('case-modal');openId=null;openCaseModal('ET-1');$('mwq-pop').classList.contains('hidden')") === true, etv);
       // an older window (no tz): the edit form shows the time as it was typed; saving the end converts it to Eastern Time
       A.run("hide('case-modal');openId=null;(()=>{const c=mkCase('ET-2','Mw Amy',{});c.mw={s:fromLI('2026-12-01T09:00'),e:null,by:'Mw Amy',ts:Date.now()};CASES.push(c);RID++})();openCaseModal('ET-2',true);mwEdit('ET-2')");
       check('an older window shows in the edit form as it was typed (EST)', String(A.els['case-body'].innerHTML).includes('value="2026-12-01T09:00"') && /Start <span[^>]*>EST<\/span>/.test(String(A.els['case-body'].innerHTML)));

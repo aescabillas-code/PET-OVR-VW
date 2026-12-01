@@ -107,3 +107,32 @@ def test_first_answer_data_is_ready_before_the_page_asks():
     br.start_warm(every=3600)
     br.start_warm(every=3600)            # started only once
     assert br._warm_t is not None and br._warm_t.daemon
+
+
+def test_no_whole_page_rerun_loop_when_fragment_rerun_is_refused():
+    """Dec 1: st.rerun(scope="fragment") is refused while the whole page is being run. That used to fall back to a
+    whole-page rerun (again and again while messages kept coming), and each whole-page run made Streamlit drop the
+    browser's messages ("The fragment ... does not exist anymore"): saves arrived late and the page flashed."""
+    class StreamlitAPIException(Exception):
+        pass
+
+    class St:
+        def __init__(self):
+            self.session_state = {}
+            self.calls = []
+            self.fragment = object()
+
+        def rerun(self, scope=None):
+            self.calls.append(scope)
+            if scope == "fragment":
+                raise StreamlitAPIException("scope='fragment' is not allowed during a full-app rerun")
+            raise RuntimeError("RerunData")              # a whole-page rerun would end the run here
+
+    b = app.Bridge(app.MemStore())
+    st = St()
+    msg = {"cid": "x", "tick": 5, "reqs": [{"id": 1, "op": "put", "a": {"c": "cases", "id": "R1", "data": {"ts": 1}}}]}
+    app._bridge_run(st, lambda reply=None, key=None, default=None: msg, b)   # a new message after the frame was drawn
+    assert st.calls == ["fragment"]                       # no whole-page rerun
+    assert b.store.get("cases", "R1") is not None         # the save was still done
+    r = b.reply(st.session_state["last_msg"])
+    assert r["tk"] == 5 and "1" in r["res"]               # the next answer delivers it and says which message it is for

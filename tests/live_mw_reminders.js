@@ -31,7 +31,7 @@ window.ExcelJS={Workbook:function(){const wb={sheets:[],addWorksheet(n){const w=
     STAFF = [on('Mwl Agent'), on('Mwl Other')]; ensureMgrs(STAFF); STAFFLOADED = true; saveStaff(true, true); const a = 'Mwl Agent';
     ME = { role: 'agent', name: a }; SIM_USER = a; applyMe(); saveMe(); lpHide(); try { hideWelcome() } catch (e) {}
     const M = 60000, n = Date.now(), mk = (id, s, x) => { const c = mkCase(id, a, { account: 'Store ' + id }); if (s != null) c.mw = { s: n + s, e: null, tz: 'ET', by: 'System', ts: n - 36e5 }; Object.assign(c, x || {}); CASES.unshift(c); queueSave(c); return c };
-    mk('MWL-NONE', null); mk('MWL-PAST', -45 * M); mk('MWL-SOON', 8 * M); mk('MWL-LATER', 3 * 36e5);
+    mk('MWL-NONE', null); mk('MWL-PAST', -45 * M); mk('MWL-SOON', 8 * M); mk('MWL-LATER', 5 * 36e5);
     const d = mk('MWL-DUE', 5 * 36e5); d.items.push({ id: 'dl1', text: 'Call the store', done: false, rem: { at: n - 60000, text: 'Call the store', by: a, setAt: n - 36e5 } }); queueSave(d);
     TRIG++; render(); return a });
   await sleep(1500);
