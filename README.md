@@ -1802,3 +1802,60 @@ hand-over queue moving cases, this happened more often. Reproduced with two scre
   * running the simulation writes nothing to the shared cases.
 * All other suites pass again: the browser bridge tests, slow server, typing, keep on close, the server tests, and every
   two-screen and refresh test. The only failure is the attendance check that depends on the date.
+
+## December 1 attendance: only Roland De Juan Absent; attendance corrections; case activity counts (Dec 2, 12:30)
+
+* **December 1.** Several agents who worked that day have no log-in on record. The causes were fixed early on Dec 2: sign-ins
+  with a team-member account were not recorded, and the end-of-shift check could overwrite a saved log-in. As instructed,
+  only **Roland De Juan** is Absent on December 1. Everyone else on the schedule that day without a log-in on record shows
+  "Present (corrected)", and a recorded log-in keeps its own time and On time / Late status. This is built into the app, so
+  nothing has to be run on the database. The Dec 1 Absent records stay in the database as they were; the report, scorecard,
+  attendance rates and Excel files show the corrected status.
+* **Manager corrections** (Reports → Performance → Attendance details):
+  * "Mark present" on an Absent row, "Mark absent" on a present row with no log-in, and "Undo".
+  * Saved in `config/attfix` (marks per shift; days for whole-day corrections) and shown on every screen straight away.
+  * A correction never changes a saved log-in time, and the rows show who corrected them.
+* **Case activity.** An agent with no log-in on record who updated cases during the shift (from 2 hours before the start)
+  shows "Present (case activity)" with the time of the first update, and the end-of-shift check no longer marks them
+  Absent. The live Agent Status, case assignment, alarms and alerts are unchanged.
+* Realtime updates, saving, alarms and alerts: no change to that code. All tests pass again (two-screen realtime, refresh,
+  alarms, maintenance window reminders, voice alerts).
+* Tests: `tests/feature_checks.js` (new checks), new `tests/live_att_fix.js`.
+
+## Log-in times not showing (Dec 2, 13:20)
+
+* **Cause.** The 04:30 version saved a "no shift" log-in under the same id as that day's shift. That happened for agents who
+  had PAT open outside their shift, e.g. still open after a night shift. From 05:00 on, the app correctly ignored such a
+  record for the day's shift, but it also took it as "already recorded" and never saved the shift's real log-in. The
+  agents showed no log-in time (Agent Status and the attendance report) even though they were signed in. The Dec 1
+  correction in the 12:30 update did not cause it; it only became visible as agents logged in for today's shifts.
+* **Fix.**
+  * Such a record counts as the shift's log-in only when it was made up to 6 hours before the shift start (PAT open before
+    the shift).
+  * Otherwise the shift's real log-in is saved over it, as soon as the agent's screen is open on this version. Agents who
+    are signed in now get their log-in recorded within a few seconds after the update; nothing has to be run on the
+    database.
+  * The end-of-shift check never marks Absent on the strength of such a record (it reads the saved record first).
+* For a shift today that ended before this update and has no real log-in saved, the report shows "Present (case activity)"
+  when the agent updated cases, and a manager can use "Mark present" for the others.
+* Realtime updates, saving, alarms and alerts: not changed. All tests pass.
+* Tests: `tests/feature_checks.js` (the case is reproduced: it fails on the previous version and passes now).
+
+## Slow opening after the 12:30 / 13:35 updates (Dec 2, 14:30)
+
+Two things added today made the screen that runs the end-of-shift check do far more work than needed:
+
+* **Repeated database reads.** For an agent whose day was blocked by an old "no shift" record (see 13:20), the end-of-shift
+  check read that agent's saved record from the database again every second, for as long as the page was open. Each
+  shift's record is now read once per page; the shift's own log-in retries at most every 30 seconds.
+* **Case activity scan.** The check went through every case's whole history again whenever the number of loaded cases
+  changed (many times while the page opens) and at least once a minute.
+  * The end-of-shift check now uses a small index: the days each agent worked each case, checklist / maintenance window /
+    SLA updates, and only the last 3 days of history. It is rebuilt at most every 3 minutes and not in the first minute
+    after the page opens.
+  * The reports use the full index, rebuilt at most once a minute.
+  * Measured with 1,000 cases × 400 history lines: one scan took 361 ms before and 110 ms now (full: 235 ms), and it runs far
+    less often.
+* Opening with 1,000 cases measured about 1 s to the first draw and to all cases, the same as before today's updates.
+* Nothing else changed: attendance results (Dec 1 correction, case activity, log-in fix), realtime updates, saving, alarms
+  and alerts are the same, and all tests pass.
