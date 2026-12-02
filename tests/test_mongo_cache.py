@@ -97,6 +97,20 @@ class MongoCache(unittest.TestCase):
         self.s = app.MongoStore("mongodb://localhost:27017", "t")
         CALLS["n"] = 0
 
+    def test_changed_documents_are_read_in_one_call(self):
+        """Dec 2: 100 cases changed since a page's copy are read with one database call (before: 100, one after another)."""
+        app.execute(self.s, "put", {"c": "cases", "id": "first", "data": {"ts": -1}})
+        for i in range(100):
+            app.execute(self.s, "put", {"c": "cases", "id": "k%d" % i, "data": {"ts": i}})
+        br = app.Bridge(self.s)
+        v = self.s.versions()["cases"]
+        br.handle({"cid": "p", "tick": 1, "have": {"cases": v - 100}, "reqs": []})
+        CALLS["n"] = 0
+        out = br.reply({"cid": "p", "tick": 1})
+        self.assertEqual(len(out["delta"]["cases"]["docs"]), 100)
+        self.assertLessEqual(CALLS["n"], 2)
+        self.assertEqual(out["delta"]["cases"]["docs"]["k7"]["ts"], 7)
+
     def test_heartbeat_needs_no_database_round_trip(self):
         self.s.versions()
         n = CALLS["n"]

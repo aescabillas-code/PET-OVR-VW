@@ -52,7 +52,7 @@ window.ExcelJS={Workbook:function(){const wb={sheets:[],addWorksheet(n){const w=
   const want = ['Summary', 'Performance by Region', 'All Cases', 'Case History', 'SLA Report', 'Work Orders and Revisits', 'Agent Attendance', 'Agent Full Numbers', 'Due Misses Report', 'Monthly Scorecard'];
   check('sheets in order, complete names: Summary, Performance by Region, All Cases, Case History, SLA Report, Work Orders and Revisits, Attendance, Full Numbers, Due Misses, Scorecard; no raw data', JSON.stringify(res.names) === JSON.stringify(want), res.names);
   { const W = res.sheets['Work Orders and Revisits'].g, wv = Object.values(W).map(String);
-    check('Work Orders and Revisits: cases with several Task IDs and revisits with their reasons', W['4:6'] === 'Number of Task IDs' && W['4:10'] === 'Revisit reasons' && wv.includes('XA-0') && wv.includes('XA-1') && wv.some(v => v.includes('#1 DOA') && v.includes('#2 Customer')) && wv.some(v => v.includes('T0A — Replace PSU')) && !wv.includes('XB-5'));
+    check('Work Orders and Revisits: cases with several Task IDs and revisits with their reasons', W['4:6'] === 'Case closure date' && W['4:7'] === 'Number of Task IDs' && W['4:11'] === 'Revisit reasons' && wv.includes('XA-0') && wv.includes('XA-1') && wv.some(v => v.includes('#1 DOA') && v.includes('#2 Customer')) && wv.some(v => v.includes('T0A — Replace PSU')) && !wv.includes('XB-5'));
   }
   check('the download takes a reasonable time', took < 60000, took);
   const S = res.sheets.Summary, vals = Object.values(S.g).map(String);

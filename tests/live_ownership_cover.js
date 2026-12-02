@@ -18,9 +18,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     ME = { role: 'manager', name: 'Jeff Bote' }; SIM_USER = 'Jeff Bote'; applyMe(); saveMe(); lpHide(); try { hideWelcome() } catch (e) {}
     for (let i = 1; i <= 6; i++) { const c = mkCase('LV-' + i, 'Lv Amy', { account: 'Store ' + i }); c.items = []; CASES.unshift(c); queueSave(c) }
     render() });
-  // the one-time run may already have happened on this fresh test server before the cases above existed: start it over
-  await A.evaluate(() => { try { dbq.doc('config/own2').set({ reset: Date.now() }) } catch (e) {} });
-  await sleep(1500); await A.evaluate(() => { OWN2 = { reset: 1 } });
+  // round 1 already marked done (as on the live app): round 2 still runs once
+  await A.evaluate(() => { try { dbq.doc('config/own2').set({ done: true, round: 2, at: 1 }) } catch (e) {} });
+  await sleep(1500); await A.evaluate(() => { OWN2 = { done: true, round: 2, at: 1 } });
   await sleep(1500);
   await A.evaluate(() => codSet('Lv Coord')); await sleep(800);
   // the one-time distribution: 6 cases between the 4 people on the schedule

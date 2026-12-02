@@ -6,7 +6,7 @@ import streamlit_app as app
 store = app.MemStore(); bridge = app.Bridge(store); prev, last = {}, {}
 # Dec 2: the one-time equal distribution of the active cases counts as already done on a test server (it would otherwise move
 # the test cases between agents at an unpredictable moment); tests/live_ownership_cover.js starts it over on purpose.
-store.put("config", "own2", {"done": True, "at": 1, "by": "live_host"})
+store.put("config", "own2", {"done": True, "round": 99, "at": 1, "by": "live_host"})
 # Dec 2: LIGHT=1 makes the store behave like a freshly started MongoDB server (no change counters in memory yet, first answer
 # from the packed copy) and answers whole-page runs the light way, as streamlit_app does when the page opens
 LIGHT = os.environ.get("LIGHT", "0") == "1"

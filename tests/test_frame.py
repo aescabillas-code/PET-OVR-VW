@@ -238,3 +238,19 @@ def test_whole_page_run_draws_the_frame_without_waiting_for_the_database():
     assert seen["calls_before"] == []                      # nothing slow before the frame
     assert r["vers"] == {"cases": 3} and r["synced"] is False and r.get("boot") is None
     assert st.session_state["_pet_full"] is False          # the next (partial) runs answer normally
+
+
+def test_older_page_cannot_hold_the_ownership_lease():
+    """Dec 2: a page still open with an older version may not take the lease of the screen that runs the automatic ownership
+    work (an old one kept it and kept handing cases over); its other saves are kept as usual."""
+    import streamlit_app as app
+    st = app.MemStore()
+    b = app.Bridge(st); b.build = "newbuild0001"
+    lease = {"id": "config/eoslease", "op": "put", "a": {"c": "config", "id": "eoslease", "data": {"id": "old", "until": 1}}}
+    case = {"id": "w1", "op": "put", "a": {"c": "cases", "id": "K1", "data": {"owner": "A"}}}
+    b.handle({"cid": "old", "tick": 1, "reqs": [dict(lease, id="r1"), dict(case, id="r2")]})            # no build: older page
+    res = b.reply({"cid": "old", "tick": 1})["res"]
+    assert "err" in res["r1"] and st.get("config", "eoslease") is None
+    assert "ok" in res["r2"] and st.get("cases", "K1")["owner"] == "A"
+    b.handle({"cid": "new", "tick": 1, "b": "newbuild0001", "reqs": [dict(lease, id="r3", a={"c": "config", "id": "eoslease", "data": {"id": "new", "until": 1}})]})
+    assert "ok" in b.reply({"cid": "new", "tick": 1})["res"]["r3"] and st.get("config", "eoslease")["id"] == "new"

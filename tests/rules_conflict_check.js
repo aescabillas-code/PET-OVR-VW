@@ -51,9 +51,10 @@ function client(me) {
   vm.runInContext(app, ctx);
   // the app always opens on the profile page and does not restore a saved profile; the test signs in as `me` directly
   vm.runInContext('ME=' + JSON.stringify(me) + ';applyMe();', ctx);
-  // Dec 2: this checks the hand-over engine's invariants (EOS hand-over, queue, balancing). The new rule (no hand-over,
-  // cases stay with their owner) is checked in tests/feature_checks.js and tests/live_ownership_cover.js.
-  vm.runInContext('OWN_KEEP=false;', ctx);
+  // Dec 2 (cleanup): the old EOS hand-over, the "hand over before end of shift" banner and the agent-to-agent balancing were
+  // removed from the page (no hand-over: a case stays with its owner). Older checks still call those names: they are no-ops
+  // here, exactly what the page did with them switched off; checks that need the old moves are RETIRED.
+  vm.runInContext("var OWN_KEEP=true,balanceOnSignIn=()=>0,balanceJoiners=()=>0,balanceCatchUp=()=>0,rebalanceEos=()=>{},balWho=()=>'',hoLoad=n=>hoOpen(n),BALDONE={},AVAILIN={},BAL_LAST_ST='',xferInfo=()=>null,xferAll=()=>{},eosXferRender=()=>{};", ctx);
   return { ctx, run: c => vm.runInContext(c, ctx), els };
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -70,8 +71,8 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
   reassign=function(c,to,why,by){const fr=c.owner,now=simNow(),on=onlineAgents(now,fr),ph=__PH;
     if(!QN(to)){const p=pers(to);if(!p||isMgr(p))__V.push('I1 case '+c.id+' given to manager/unknown '+to);
       if(!on.some(x=>x.name===to)&&!(ph.startsWith('bal:')&&ph.slice(4)===to))__V.push('I3 '+c.id+' given to agent not online: '+to+' ('+ph+')');}
-    if(fr===HOQ&&!QN(to)){window.__hq=window.__hq||{};__hq[to]=(__hq[to]||0)+1;if(__hq[to]>HO_BATCH)__V.push('I4 '+to+' got more than '+HO_BATCH+' cases from the hand-over queue within an hour')}
-    if(ph==='eos'&&fr===QUEUE){const mn=Math.min(...on.map(x=>lastNewAt(x.name)));if(lastNewAt(to)>mn)__V.push('I4b queued new case '+c.id+' skipped the round robin turn')}
+    // Dec 2: the hand-over queue (and its hourly batch rule I4) is removed
+    if(ph==='eos'&&QN(fr)){const mn=Math.min(...on.map(x=>lastNewAt(x.name)));if(lastNewAt(to)>mn)__V.push('I4b queued new case '+c.id+' skipped the round robin turn')}
     const isho=isHo(c),man=!!(c.credit&&c.credit.manTo===c.owner);
     __ra(c,to,why,by);
     if(c.owner===to&&fr!==to)__moves++;
@@ -109,7 +110,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
       A.run(`__PH='lead';ME={role:'manager',name:'Jeff Bote'};balanceJoiners(true);__PH='other'`);
       // invariants after the step
       const bad = J(A.run(`JSON.stringify((()=>{const v=[],now=simNow(),on=onlineAgents(now);
-        if(on.length){CASES.forEach(c=>{if(c.closed)return;if(c.owner===QUEUE)v.push('I2 queue case '+c.id+' left while agents are online');if(c.owner===HOQ&&on.some(p=>!hoqNextFor(p.name)&&!hoqBlocked(c,p)))v.push('I2b hand-over queue case '+c.id+' waits while an agent can take a batch');const p=pers(c.owner);if(p&&!isMgr(p)&&!onShiftAt(p,now)&&!(c.credit&&c.credit.manTo===c.owner))v.push('I2 '+c.id+' left with off-shift '+c.owner)})}
+        if(on.length){CASES.forEach(c=>{if(c.closed)return;if(c.owner===QUEUE)v.push('I2 queue case '+c.id+' left while agents are online');if(c.owner===HOQ)v.push('I2b old hand-over queue case '+c.id+' left while agents are online')   /* Dec 2: no hand-over — a case stays with its owner (off shift or not) until closed */})}
         CASES.forEach(c=>{if(!c.closed&&isMgr(pers(c.owner)))v.push('I1 '+c.id+' with manager')});return v})())`));
       bad.forEach(b => A.run(`__V.push(${JSON.stringify(b)})`));
       // stability: doing it again moves nothing
