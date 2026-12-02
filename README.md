@@ -1802,3 +1802,22 @@ hand-over queue moving cases, this happened more often. Reproduced with two scre
   * running the simulation writes nothing to the shared cases.
 * All other suites pass again: the browser bridge tests, slow server, typing, keep on close, the server tests, and every
   two-screen and refresh test. The only failure is the attendance check that depends on the date.
+
+## December 1 attendance: only Roland De Juan Absent; attendance corrections; case activity counts (Dec 2, 12:30)
+
+* **December 1.** Several agents who worked that day have no log-in on record. The causes were fixed early on Dec 2: sign-ins
+  with a team-member account were not recorded, and the end-of-shift check could overwrite a saved log-in. As instructed,
+  only **Roland De Juan** is Absent on December 1. Everyone else on the schedule that day without a log-in on record shows
+  "Present (corrected)", and a recorded log-in keeps its own time and On time / Late status. This is built into the app, so
+  nothing has to be run on the database. The Dec 1 Absent records stay in the database as they were; the report, scorecard,
+  attendance rates and Excel files show the corrected status.
+* **Manager corrections** (Reports → Performance → Attendance details):
+  * "Mark present" on an Absent row, "Mark absent" on a present row with no log-in, and "Undo".
+  * Saved in `config/attfix` (marks per shift; days for whole-day corrections) and shown on every screen straight away.
+  * A correction never changes a saved log-in time, and the rows show who corrected them.
+* **Case activity.** An agent with no log-in on record who updated cases during the shift (from 2 hours before the start)
+  shows "Present (case activity)" with the time of the first update, and the end-of-shift check no longer marks them
+  Absent. The live Agent Status, case assignment, alarms and alerts are unchanged.
+* Realtime updates, saving, alarms and alerts: no change to that code. All tests pass again (two-screen realtime, refresh,
+  alarms, maintenance window reminders, voice alerts).
+* Tests: `tests/feature_checks.js` (new checks), new `tests/live_att_fix.js`.
