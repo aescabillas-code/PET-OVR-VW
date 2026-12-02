@@ -93,9 +93,13 @@
     var tk = ++TICK;
     /* Dec 2: at most 40 saves per message (a burst of hundreds — e.g. many cases moved at once — used to go in one message,
        keeping the server busy for everyone); the rest follow in the next messages */
-    (ws.length ? ws.slice(0, 40) : ls.slice(0, 4).concat(gs.slice(0, 25))).forEach(function (p) { p.sent = now; p.tk = tk; reqs.push({ id: p.id, op: p.op, a: p.a }); });
+    /* Dec 2 (21:50): while saves keep coming (someone typing, many changes at once), single reads waited behind them — the
+       attendance check, a refresh after someone else's change. Up to 5 single reads that have waited 2 s or more now go
+       along with the saves (small, quick to answer); everything else is as before. */
+    var waited = ws.length ? gs.filter(function (p) { return p.t0 && now - p.t0 >= 2000; }).slice(0, 5) : [];
+    (ws.length ? ws.slice(0, 40).concat(waited) : ls.slice(0, 4).concat(gs.slice(0, 25))).forEach(function (p) { p.sent = now; p.tk = tk; reqs.push({ id: p.id, op: p.op, a: p.a }); });
     AWAIT = now;
-    send('streamlit:setComponentValue', { value: { cid: CID, tick: tk, reqs: reqs, ack: ACK.splice(0), have: haveVers(), b: window.__PET_BUILD || '' }, dataType: 'json' });
+    send('streamlit:setComponentValue', { value: { cid: CID, tick: tk, reqs: reqs, ack: ACK.splice(0), have: haveVers(), b: window.__PET_BUILD || '', u: String(window.__petUser || '').slice(0, 60) }, dataType: 'json' });
   }
   /* the version of each collection this page already holds: the server sends back only what is newer */
   function haveVers() { var h = {}; try { W.forEach(function (w) { if (w.v != null && (h[w.coll] === undefined || w.v < h[w.coll])) h[w.coll] = w.v; }); Object.keys(BOOT).forEach(function (c) { var b = BOOT[c]; if (b && !b.partial && b.version > 0) h[c] = b.version; }); } catch (e) {} return h; }   // the local copy's version: the server then sends only the documents changed since
@@ -149,7 +153,7 @@
     if (loc !== undefined) return Promise.resolve(loc);
     return new Promise(function (resolve, reject) {
       var id = ++SEQ, w = !!WRITE_OPS[op];
-      var p = PEND[id] = { id: id, op: op, a: a, resolve: resolve, reject: reject, sent: 0, w: w, due: Date.now() + Math.max(timeout || TIMEOUT, w ? WRITE_MAX : 0) };
+      var p = PEND[id] = { id: id, op: op, a: a, resolve: resolve, reject: reject, sent: 0, t0: Date.now(), w: w, due: Date.now() + Math.max(timeout || TIMEOUT, w ? WRITE_MAX : 0) };
       if (w) { p.ob = CID + ':' + id; obAdd(p); }
       kick();
     });
@@ -239,6 +243,7 @@
   function onRender(d) {
     var r = (d.args || {}).reply || {};
     if (r.build && window.__PET_BUILD && r.build !== window.__PET_BUILD && !NEWBUILD) { NEWBUILD = r.build; setTimeout(buildBanner, 0); }
+    if (r.oldp) window.__petOldPages = r.oldp;   // Dec 3: open pages on an older version (managers see who)
     var first = !SYNC;
     if (typeof r.now === 'number') { var sk = r.now - Date.now(); SKEW = SKEW == null ? sk : SKEW * 0.8 + sk * 0.2; }   // the server's clock (Nov 17)
     if (r.boot && (!BOOT_OK || CACHED)) { BOOT = r.boot; BOOT_OK = true; CACHED = false; window.__petCacheOnly = false; }
