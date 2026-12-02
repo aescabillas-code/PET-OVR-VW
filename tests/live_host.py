@@ -18,6 +18,22 @@ if LIGHT:
         return None if _cv["n"] < 3 else store.versions()
     store.cached_versions = _cached_versions
 EARLY = os.environ.get("PET_EARLY", "1") != "0"; NOBOOT = os.environ.get("NOBOOT", "0") == "1"; DELAY = float(os.environ.get("DELAY", "0.05")); L = threading.Lock()
+# STATS=<file>: count the requests each page sends (op + collection), written to the file every 5 s (speed checks)
+if os.environ.get("STATS"):
+    _tally = {}; _oh = bridge.handle
+    def _h(msg):
+        for r in (msg.get("reqs") or []):
+            ra = r.get("a") or {}; k = str(r.get("op")) + ":" + str(ra.get("c") or "") + (":" + str(ra.get("id")) if ra.get("c") == "config" else "")
+            _tally[k] = _tally.get(k, 0) + 1
+        _tally["_msgs"] = _tally.get("_msgs", 0) + 1
+        return _oh(msg)
+    bridge.handle = _h
+    def _dump():
+        while True:
+            time.sleep(5)
+            try: open(os.environ["STATS"], "w").write(json.dumps(_tally, sort_keys=True))
+            except Exception: pass
+    threading.Thread(target=_dump, daemon=True).start()
 FE = app.build_frontend()
 PAGE = open(os.path.join(FE, "index.html"), encoding="utf-8").read()
 HOST = """<!doctype html><html><body style="margin:0"><iframe id="f" src="/app" style="border:0;width:100vw;height:100vh"></iframe><script>

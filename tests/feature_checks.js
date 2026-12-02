@@ -390,7 +390,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
   const htmlSrc = html;
   const chipAt = htmlSrc.lastIndexOf('<', htmlSrc.indexOf('id="me-btn"')), chipHtml = htmlSrc.slice(chipAt, htmlSrc.indexOf('</header>'));
   check('header profile chip is a plain display (not a button) with no dropdown arrow', chipHtml.startsWith('<div') && !chipHtml.slice(0, chipHtml.indexOf('</div>')).includes('onclick') && !chipHtml.slice(0, chipHtml.indexOf('</div>')).includes('m6 9 6 6 6-6'));
-  check('a saved profile is restored on refresh; the profile page shows only when none is saved', /hydrateImgs\(\)\},300\);\s*if\(!SAVED_PENDING\)lpShow\(\);\s*<\/script>/.test(htmlSrc) && /function bootMe\(\)/.test(htmlSrc));
+  check('a saved profile is restored on refresh; the profile page shows only when none is saved', /hydrateImgs\(\)\}catch\(e\)\{\}\},300\);\s*if\(!SAVED_PENDING\)lpShow\(\);\s*<\/script>/.test(htmlSrc) && /function bootMe\(\)/.test(htmlSrc));
   A.run("ME={role:null,name:''};SAVED_PENDING=false;localStorage.setItem('pet_me',JSON.stringify({role:'agent',name:'"+nm+"',coord:false}));bootMe();settleSavedMe()");
   check('after a refresh the saved profile stays signed in', A.run('ME.role')!==null && A.run('ME.name')===nm);
   A.run("ME={role:null,name:''};SAVED_PENDING=false;localStorage.setItem('pet_me',JSON.stringify({role:'agent',name:'Nobody Here'}));bootMe();settleSavedMe()");
@@ -1669,7 +1669,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('the automatic EOS is cleared back to Available when the next shift starts', A.run("pers('Ea Back').status") === 'available' && !!A.run("pers('Ea Back').availAt"));
     check('an agent who set themselves Available after EOS (overtime) is not set back for that shift', A.run("pers('Ea Ot').status") === 'available');
     check('EOS is not one of the reasons an agent picks by hand (it is automatic)', A.run("AUX_REASONS.includes('EOS')") === false);
-    check('the screen that runs the hand-over applies it', htmlSrc.includes('eosCheck();try{eosAuxCheck()}catch(e){}'));
+    check('the screen that runs the hand-over applies it', htmlSrc.includes('try{eosCheck()}catch(e){}try{eosAuxCheck()}catch(e){}'));
     // developer access: the Developer's password opens a password-protected profile
     const hasCrypto = A.run("typeof lpCrypto==='function'&&!!lpCrypto()");
     if (hasCrypto) {
@@ -1747,15 +1747,16 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     const nh = J(A.run("JSON.stringify((()=>{const g=GOT.atth,lf=ATT_LIVE_FROM,db=DBON;GOT.atth=0;DBON=true;ATT_LIVE_FROM=Date.now();const k=attId('At Ben',dkey(new Date(wall(Date.now()).getTime()-5*864e5)));const sv=ATT[k];delete ATT[k];const a=attOf('At Ben',Date.now()-6*864e5,Date.now()-4*864e5);GOT.atth=1;const b=attOf('At Ben',Date.now()-6*864e5,Date.now()-4*864e5);GOT.atth=g;ATT_LIVE_FROM=lf;DBON=db;if(sv)ATT[k]=sv;return{a:a.abs,b:b.abs}})())"));
     check('... an older day is never counted Absent just because the older days have not been read yet', nh.a === 0 && nh.b >= 1, JSON.stringify(nh));
     // Nov 24 fix: a log-in whose save did not get through is tried again (it used to count as done until a reload)
-    A.run("window.__k2=attId('At Amy',dkey(wall(Date.now())));window.__amy=ATT[__k2];window.__amyM=ATT_MINE[__k2];delete ATT[__k2];ATTPEND.clear();delete ATT_MINE[__k2];ATT_OK.delete(__k2);window.__dq=dbq;window.__sets=0;window.__fail=true;window.__wait=[];dbq={doc:id=>({get:()=>Promise.resolve({exists:false}),set:d=>{__sets++;return __fail?Promise.reject(new Error('offline')):Promise.resolve()},onSnapshot(){}}),collection:()=>__dq.collection()};ME={role:'agent',name:'At Amy'};applyMe();SAVED_PENDING=false;GOT.att=1;window.__db0=DBON;DBON=true;recordAtt()");
+    A.run("window.__k2=attId('At Fay',dkey(wall(Date.now())));window.__amy=ATT[attId('At Amy',dkey(wall(Date.now())))];window.__amyM=ATT_MINE[attId('At Amy',dkey(wall(Date.now())))];if(!pers('At Fay')){const a=pers('At Amy'),f=JSON.parse(JSON.stringify(a));f.name='At Fay';STAFF.push(f)}delete ATT[__k2];ATTPEND.clear();delete ATT_MINE[__k2];ATT_OK.delete(__k2);window.__dq=dbq;window.__sets=0;window.__fail=true;window.__wait=[];dbq={doc:id=>({get:()=>Promise.resolve({exists:false}),set:d=>{if(String(id).startsWith('att/'))__sets++;return __fail?Promise.reject(new Error('offline')):Promise.resolve()},onSnapshot(){}}),collection:()=>__dq.collection()};ME={role:'agent',name:'At Fay'};applyMe();SAVED_PENDING=false;window.__ga0=GOT.att;GOT.att=0;window.__db0=DBON;DBON=true;recordAtt()");   // read-first path (the attendance list not loaded yet); the one-step save is checked in the Dec 2 (21:50) block
     await sleep(100);
-    check('a log-in whose save failed is not counted as saved', A.run('__sets') >= 1 && A.run('ATT_OK.has(__k2)') === false && !!A.run('ATT[__k2]&&ATT[__k2].in'));
+    check('a log-in whose save failed is not counted as saved', A.run('__sets') >= 1 && A.run('ATT_OK.has(__k2)') === false && !!A.run('ATT[__k2]&&ATT[__k2].in'), A.run('JSON.stringify({s:__sets,ok:ATT_OK.has(__k2),a:ATT[__k2],pend:[...ATTPEND],co:!!window.__petCacheOnly})'));
     const tin1 = A.run('ATT[__k2].in');
     A.run("__fail=false;attKeep()"); await sleep(100);
     check('... and is saved on the next check (every 20 s), with the same log-in time', A.run('ATT_OK.has(__k2)') === true && A.run('ATT[__k2].in') === tin1);
     const s2 = A.run('__sets');
     A.run('attKeep()'); await sleep(50);
     check('... then not written again', A.run('__sets') === s2);
+    A.run("STAFF=STAFF.filter(p=>p.name!=='At Fay');delete ATT[__k2];window.__k2=attId('At Amy',dkey(wall(Date.now())))");
     // Nov 24 (17:30): after a reload with the saved sign-in, the time the agent signed in is kept when the page was open until just now
     const fr = J(A.run(`JSON.stringify((()=>{ME={role:'agent',name:'At Amy'};const n=Date.now(),sa=n-95*6e4;localStorage.setItem('pet_signed_in_at',String(sa));localStorage.setItem('pat_seen_'+seenK(),String(n-40000));const a=attFromRestore();localStorage.setItem('pat_seen_'+seenK(),String(n-30*6e4));const b=attFromRestore();return{a:a-sa,b:Math.abs(b-n)<5000}})())`));
     check('after a reload / reopen with the saved sign-in, the log-in time is when the agent signed in (page open until just now)', fr.a === 0, JSON.stringify(fr));
@@ -1767,7 +1768,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('an agent on shift who is signed in (sign-in notes) but has no saved log-in gets it recorded from the notes', !!A.run('ATT[__k2]&&ATT[__k2].in') && A.run('ATT[__k2].src') === 'seen' && A.run('__sets') === s2 + 1 && A.run("isAbsentNow(pers('At Amy'),simNow())") === false);
     A.run("delete ATT[__k2];SEEN['At Amy']={ts:Date.now()-40*6e4,since:Date.now()-50*6e4};attSeenCheck()");
     check('... not when the notes stopped (signed out / page closed)', !A.run('ATT[__k2]'));
-    A.run("delete SEEN['At Amy'];dbq=__dq;DBON=__db0;ATT_OFF=__ao2;SEENSUB=false;ATT[__k2]=__amy;ATT_MINE[__k2]=__amyM;ATT_OK.add(__k2)");
+    A.run("delete SEEN['At Amy'];dbq=__dq;DBON=__db0;GOT.att=__ga0;ATT_OFF=__ao2;SEENSUB=false;ATT[__k2]=__amy;ATT_MINE[__k2]=__amyM;ATT_OK.add(__k2)");
     A.run("ME={role:'manager',name:'Jeff Bote'};applyMe();attEosCheck()");
     for (let i = 0; i < 20 && !A.run("attAutoAbsent(pers('At Cy'),dkey(wall(Date.now())))"); i++) await sleep(250);   // Dec 2: the saved record is read first
     A.run("(()=>{const k=attId('At Ben',dkey(wall(Date.now())));if(!ATT[k])ATT[k]={in:Date.now()-150*6e4}})()");   // the test's own record of Ben is not in the database: put it back after the attendance list refreshed
@@ -2604,6 +2605,51 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     const r2 = J(A.run(`JSON.stringify((()=>{const x=__nso,a=ATT[x.id],o={before:x.before,rec:x.rec,saved:x.sets.some(s=>s[0]==='att/'+x.id&&!s[1].ns&&s[1].in>=x.sh.st-120*6e4),shows:!!(attGet('Ns Old',x.sh.k,x.sh.st,x.sh.en)||{}).in,ns:!!(a&&a.ns)};delete ATT[x.id];x.restore();return o})())`));
     check('the stale "no shift" record of the morning does not count as the shift\'s log-in', r2.before === false, JSON.stringify(r2));
     check('... the shift\'s real log-in is saved over it and the log-in time shows (it was blocked before)', r2.rec === true && r2.saved && r2.shows && !r2.ns, JSON.stringify(r2));
+  }
+  // ---------- Dec 2 (21:30): alarms, notices and the log-in keep working when another step fails; team-member sign-ins get alarms ----------
+  {
+    check('each step of the 1-second loop runs on its own (an error in one no longer skips alarms, notices and the log-in)', htmlSrc.includes('try{eosCheck()}catch(e){}') && htmlSrc.includes('try{recordAtt()}catch(e){}try{render()}catch(e){}') && htmlSrc.includes('try{remCheck()}catch(e){}try{annCheck()}catch(e){}'));
+    const r = J(A.run(`JSON.stringify((()=>{const keep=CASES.slice(),me=ME,ga=GOT.act,gc=GOT.cases,db=DBON,ra=REM_CASES_AT,T=m=>{m=((m%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')},nm=minOf(simNow()),sv=STAFF;
+      STAFF=STAFF.concat([{name:'Mb Mia',role:'Support',start:T(nm-60),end:T(nm+300),days:[1,1,1,1,1,1,1]}]);STAFF.forEach(p=>{if(!p.sch)p.sch=mkSch(p)});ensureMgrs(STAFF);
+      CASES.length=0;const c=mkCase('MB-1','Mb Mia',{});c.items=[{id:'m1',text:'Call',rem:{at:Date.now()+1000,text:'Call',by:'Mb Mia',setAt:Date.now()}}];CASES.push(c);
+      ME={role:'member',name:'Mb Mia',email:'m@x'};applyMe();remQueue=[];remOpen=false;SEENT.clear();DBON=true;GOT.cases=1;GOT.act=0;REM_CASES_AT=Date.now()-11000;remCheck();
+      const q=remQueue.map(x=>x.mode+':'+x.cid).concat(remOpen&&window._p?[window._p.mode+':'+window._p.cid]:[]);remQueue=[];hide('rem-pop');remOpen=false;
+      CASES.length=0;keep.forEach(x=>CASES.push(x));ME=me;applyMe();GOT.act=ga;GOT.cases=gc;DBON=db;REM_CASES_AT=ra;STAFF=sv;return{q}})())`));
+    check('a person on the schedule signed in with a team-member account gets the alarms of their cases; alarms no longer wait for the activity feed for more than 10 s', r.q.includes('owner:MB-1'), JSON.stringify(r));
+  }
+  // ---------- Dec 2 (21:50): coordinators' log-ins are recorded (also with manager access); the log-in is saved in one step ----------
+  {
+    const r = J(A.run(`JSON.stringify((()=>{const T=m=>{m=((m%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')},nm=minOf(simNow());
+      const sv=STAFF,me=ME,db=DBON,q=dbq,ga=GOT.att,co=COORDS;STAFF=STAFF.concat([{name:'Cd Mona',role:'Coordinator',start:T(nm-20),end:T(nm+400),days:[1,1,1,1,1,1,1]},{name:'Cd Nate',role:'Support',start:T(nm-20),end:T(nm+400),days:[1,1,1,1,1,1,1]}]);STAFF.forEach(p=>{if(!p.sch)p.sch=mkSch(p)});ensureMgrs(STAFF);COORDS=['Cd Mona','Cd Nate'];
+      const ops=[];DBON=true;GOT.att=1;dbq={doc:k=>({get:()=>{ops.push(['get',k]);return Promise.resolve({exists:false})},set:d=>{ops.push(['set',k,d]);return Promise.resolve()},onSnapshot(){}}),collection:()=>q.collection()};
+      const out={};['Cd Mona','Cd Nate'].forEach((n,i)=>{const p=pers(n),sh=shiftAt(p,Date.now()),id=attId(n,sh.k);delete ATT[id];ATTPEND.delete(id);delete ATT_MINE[id];ATT_OK.delete(id);
+        ME=i===0?{role:'manager',name:n,coord:false}:{role:'agent',name:n,coord:true};SAVED_PENDING=false;const n0=ops.length;const rec=recordAtt();const mine=ops.slice(n0);out[n]={rec,ops:mine.map(o=>o[0]),absent:isAbsentNow(p,Date.now())}});
+      // the sign-in notes path ignores a leftover 'no shift' record
+      const p=pers('Cd Nate'),sh=shiftAt(p,Date.now()),id=attId('Cd Nate',sh.k);ATT[id]={n:'Cd Nate',d:sh.k,in:sh.st-10*36e5,ns:true};SEEN['Cd Nate']={ts:Date.now(),since:Date.now()-60000};const fs=attFromSeen(p,sh,Date.now());out.seen=fs&&!!ATT[id].in&&!ATT[id].ns;
+      ['Cd Mona','Cd Nate'].forEach(n=>{const sh=shiftAt(pers(n),Date.now());delete ATT[attId(n,sh.k)]});delete SEEN['Cd Nate'];STAFF=sv;ME=me;DBON=db;dbq=q;GOT.att=ga;COORDS=co;return out})())`));
+    check('a coordinator signed in with manager access gets the log-in recorded (no longer Absent)', r['Cd Mona'].rec === true && r['Cd Mona'].absent === false, JSON.stringify(r));
+    check('a coordinator signed in as an agent too', r['Cd Nate'].rec === true && r['Cd Nate'].absent === false, JSON.stringify(r));
+    check('with the recent attendance already on screen, the log-in is saved in one step (no read first)', JSON.stringify(r['Cd Nate'].ops) === '["set"]', JSON.stringify(r));
+    check('the sign-in notes record a log-in even when a leftover "no shift" record exists', r.seen === true, JSON.stringify(r));
+  }
+  // ---------- Dec 3: managers see which open pages run an older version ----------
+  {
+    const r = J(A.run(`JSON.stringify((()=>{const me=ME;ME={role:'manager',name:'Jeff Bote'};window.__petOldPages={n:2,of:9,names:['Ben Lim']};OLDP_K='';oldpTick();const el=document.getElementById('oldp-note'),h=el?el.innerHTML:'',shown=!!el&&!el.classList.contains('hidden');
+      ME={role:'agent',name:'X'};oldpTick();const agentHidden=el.classList.contains('hidden');window.__petOldPages={n:0};ME={role:'manager',name:'Jeff Bote'};window.__petOldPages={n:2,of:9,names:['Ben Lim']};oldpTick();window.__petOldPages={n:0};oldpTick();const gone=el.classList.contains('hidden');const u=window.__petUser;ME=me;OLDP_K='';oldpTick();return{shown,h,agentHidden,gone,u}})())`));
+    check('managers see how many open pages run an older version and who is signed in there (above Agent Status)', r.shown && /2 open PAT pages on an older version/.test(r.h) && r.h.includes('Ben Lim') && r.agentHidden && r.gone, JSON.stringify(r));
+    check('... each page tells the server who is signed in (for that notice)', r.u === 'Jeff Bote' && A.run("String(oldpTick+'').includes('window.__petUser')"));
+  }
+  // ---------- Dec 3: "My Cases" includes cases temporarily reassigned to me; "🛟 Temporarily mine" shows only those ----------
+  {
+    const r = J(A.run(`JSON.stringify((()=>{const keep=CASES.slice(),me=ME,su=SIM_USER;CASES.length=0;
+      const a=mkCase('TQ-1','Tq Owner',{});a.tmp={n:'Tq Coord',from:'Tq Owner',at:Date.now(),due:Date.now()+36e5,kind:'alarm',st:'ok'};const b=mkCase('TQ-2','Tq Owner',{});b.tmp={n:'Tq Coord',from:'Tq Owner',at:Date.now(),due:Date.now()+36e5,kind:'mw',st:'pend'};
+      const c=mkCase('TQ-3','Tq Coord',{}),d=mkCase('TQ-4','Tq Other',{}),e=mkCase('TQ-5','Tq Owner',{});e.tmp={n:'Tq Else',from:'Tq Owner',at:Date.now(),due:Date.now()+36e5,kind:'alarm',st:'ok'};[a,b,c,d,e].forEach(x=>CASES.push(x));
+      ME={role:'agent',name:'Tq Coord',coord:true};SIM_USER='Tq Coord';TAB='active';DUEF=false;MWF=false;FO='all';FS='all';FR='all';document.getElementById('q').value='';
+      const ids=()=>{RID++;render0();return [...String(document.getElementById('rows').innerHTML).matchAll(/TQ-\\d/g)].map(m=>m[0]).filter((x,i,arr)=>arr.indexOf(x)===i).sort()};
+      const all=ids();document.getElementById('mine').checked=true;const mine=ids();document.getElementById('mine').checked=false;document.getElementById('tmpmine').checked=true;const tmp=ids();const html=String(document.getElementById('rows').innerHTML);document.getElementById('tmpmine').checked=false;
+      CASES.length=0;keep.forEach(x=>CASES.push(x));ME=me;SIM_USER=su;RID++;return{all,mine,tmp,badge:html.includes('🛟 Tq Coord')}})())`));
+    check('"My Cases" also lists the cases temporarily reassigned to me (approved or waiting for my approval)', JSON.stringify(r.mine) === '["TQ-1","TQ-2","TQ-3"]', JSON.stringify(r));
+    check('"🛟 Temporarily mine" lists only those, with the temporary badge in the list', JSON.stringify(r.tmp) === '["TQ-1","TQ-2"]' && r.badge && r.all.length === 5, JSON.stringify(r));
   }
   // ---------- Dec 2 (white screen): one case with a maintenance window date that cannot be shown no longer stops the page ----------
   {
