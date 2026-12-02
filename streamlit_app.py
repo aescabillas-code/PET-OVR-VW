@@ -296,6 +296,10 @@ class MemStore:
             d = self.docs.get(c, {}).get(i)
             return copy.deepcopy(d) if d is not None else None
 
+    def get_many(self, c: str, ids: List[str]) -> Dict[str, Optional[Dict[str, Any]]]:
+        """Several documents of one collection by id (None for a deleted one)."""
+        return {i: self.get(c, i) for i in ids}
+
     def put(self, c: str, i: str, doc: Dict[str, Any]) -> None:
         with self.lock:
             self.docs.setdefault(c, {})[i] = dict(doc, _updated=now_ms())
@@ -586,6 +590,20 @@ class MongoStore(MemStore):
             return {k: v for k, v in d.items() if k != "_id"} if d else None
         d = self._cached(("get", c, i), load)
         return dict(d) if d is not None else None
+
+    def get_many(self, c, ids):
+        """Dec 2 (speed): the documents that changed since a page's copy, read in ONE database call (before: one call per
+        document, one after another — 100 changed cases meant 100 round trips to Atlas before the answer could go out).
+        Shared by every open page asking for the same changes (cached by the collection's change counter)."""
+        ids = list(dict.fromkeys(str(i) for i in ids))
+        if not ids:
+            return {}
+
+        def load():
+            got = {d["_id"]: {k: v for k, v in d.items() if k != "_id"} for d in self.db[c].find({"_id": {"$in": ids}})}
+            return {i: got.get(i) for i in ids}
+        res = self._cached(("many", c, tuple(sorted(ids))), load)
+        return {i: (dict(d) if d is not None else None) for i, d in res.items()}
 
     def put(self, c, i, doc):
         self._run(lambda: self.db[c].replace_one({"_id": i}, dict(doc, _updated=now_ms()), upsert=True))
@@ -906,6 +924,7 @@ class Bridge:
         self._bootz_at = 0.0                             # when that packed copy was made (Dec 2: first answer never waits long)
         self._warm_t: Optional[threading.Thread] = None
         self._pack_lock = threading.Lock()
+        self._big: Dict[str, float] = {}                 # collection -> when it was found too big to send along (Dec 2)
 
     # Faster opening (Nov 26): the data a page gets with its first answer is read and packed in the background once, when
     # the server starts, so the first page does not wait for it. Nov 27: no longer repeated every minute — re-reading and
@@ -1036,14 +1055,25 @@ class Bridge:
             if isinstance(have, dict):
                 self.have[cid] = {str(k)[:80]: int(v) for k, v in list(have.items())[:60] if isinstance(v, (int, float))}
             bucket = self.done.setdefault(cid, {})
+            # Dec 2: a page still open with an older version of the app (opened before an update, not refreshed) may not
+            # hold the lease of the screen that runs the automatic ownership work. Old versions handed cases over at EOS and
+            # one of them kept renewing the lease, so the new screens never ran the new ownership rules (the one-time equal
+            # distribution looked ignored). Such a page gets the red "please refresh" message; everything else it saves is
+            # kept as usual.
+            cur_build = getattr(self, "build", "") or APP_BUILD
+            stale = bool(cur_build) and str(msg.get("b") or "") != cur_build
             for rid in msg.get("ack") or []:
                 bucket.pop(str(rid), None)
             for r in msg.get("reqs") or []:
                 rid = str(r.get("id"))
                 if rid in bucket:
                     continue
+                ra = r.get("a") or {}
+                if stale and str(r.get("op")) in ("put", "patch") and isinstance(ra, dict) and ra.get("c") == "config" and ra.get("id") == "eoslease":
+                    bucket[rid] = {"err": {"code": "failed_precondition", "message": "Older version of the app: refresh the page"}}
+                    continue
                 try:
-                    bucket[rid] = {"ok": execute(self.store, str(r.get("op")), r.get("a") or {})}
+                    bucket[rid] = {"ok": execute(self.store, str(r.get("op")), ra)}
                     self.err = None
                 except ApiError as ex:
                     bucket[rid] = {"err": {"code": ex.code, "message": ex.message}}
@@ -1140,17 +1170,26 @@ class Bridge:
                 if ids is not None and len(ids) <= 200:
                     try:
                         docs = {}
+                        gm = getattr(self.store, "get_many", None)
+                        got = gm(c, ids) if callable(gm) else {i: self.store.get(c, i) for i in ids}
                         for i in ids:
-                            d = self.store.get(c, i)
+                            d = got.get(i)
                             docs[i] = {k: x for k, x in d.items() if k != "_updated"} if d is not None else None
                         delta[c] = {"from": hv, "version": cv, "docs": docs}
                         continue
                     except Exception:  # noqa: BLE001  fall back to the whole collection
                         pass
+                # Dec 2 (speed): a collection too big to send along (the case history, a large case list) was read in full
+                # again after every change only to find it too big; it is now remembered as too big for 10 minutes and the
+                # page reads what it needs itself (as it already did)
+                if time.time() - self._big.get(c, 0.0) < 600:
+                    continue
                 try:
                     one = self.store.snapshot_one(c)
                 except Exception:  # noqa: BLE001  the browser then asks for it the normal way
                     continue
+                if len(one["docs"]) > PUSH_MAX_DOCS:
+                    self._big[c] = time.time()
                 if len(one["docs"]) <= PUSH_MAX_DOCS:
                     size = self._size(c, one)
                     if size <= PUSH_MAX_BYTES and total + size <= PUSH_TOTAL_BYTES:

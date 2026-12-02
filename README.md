@@ -1712,3 +1712,93 @@ hand-over queue moving cases, this happened more often. Reproduced with two scre
   Reopening clears the mark.
 * **Realtime saving unchanged.** Nothing in the sync, save queue or shim changed. `slaNa` is saved like any other case field.
 * Tests: `tests/feature_checks.js` (Canceled and no-shift log-in checks), new `tests/live_cancel_and_att.js`.
+
+## Active cases shared out again; hand-over queue removed; attendance and scorecard fixes; faster opening (Dec 2, 05:30)
+
+* **Active cases shared out again (round 4).** The screen that runs the automatic ownership work shares every active case out
+  equally once more. It reads the active cases from the database too, including ones outside the page's newest 1,000. The new
+  owners are protected for 7 days: a case moved away automatically goes back to them, while a transfer made by a person is
+  kept. **Settings → Shift Schedule → Case ownership** shows when the cases were last shared out. Managers also get a
+  "Share out the active cases again" button there (click it twice to confirm), so another round no longer needs an update.
+* **Why the distribution could look ignored.** A page left open on an older version kept the "hand-over screen" lease and
+  kept handing cases over at the end of shifts. The server now refuses that lease to pages on an older version, and those
+  pages are asked to refresh. **Refresh every open PAT page once after this update.**
+* **Hand-over queue removed.** The case-count setting in Settings, the hourly batches and the "Hand-over Queue" transfer
+  option are gone. Cases still sitting in the queue go out round robin to the agents online, like new cases waiting in the
+  Queue. A case stays with its owner until it is closed. Agent Status still switches to Unavailable · EOS at the end of a shift.
+* **Attendance: present but shown Absent, with no log-in time.**
+  * Log-ins were recorded only for sign-ins with the agent role. People on the schedule who sign in with a team-member
+    account are now recorded too.
+  * The end-of-shift Absent check now reads the saved record first. Before, it could overwrite a log-in that the agent's
+    screen had saved but that had not yet reached the screen running the check.
+  * A log-in with no shift on the schedule is kept as a separate record (`<name>_<date>_ns`). It counts only for a shift it
+    falls in, from 2 hours before the start. Staying signed in after the end of a shift no longer creates a new log-in.
+* **Scorecard: due misses during temporary ownership.** A reminder that falls due while the case is temporarily with the
+  coordinator (owner on PTO / OFF) now counts for that coordinator, not the owner. This is read from Case History, so older
+  cases count correctly too. The misses list marks those rows TEMPORARY and explains them.
+* **Speed / clean-up.**
+  * The server reads changed documents in one database call (before: one call per document).
+  * A collection too big to send along is remembered for 10 minutes instead of being read in full after every change.
+  * The guard and cover checks run every 20 seconds instead of every second.
+  * Removed the old hand-over queue, balancing and "hand over before end of shift" code, plus a call to a function that
+    no longer existed.
+* **Realtime saving unchanged.** The save queue, sync and shim save paths were not changed. The only shim change is that it
+  sends the page version with each message.
+* Tests: `tests/feature_checks.js` (new checks; the checks for the removed hand-over and balancing are marked RETIRED),
+  `tests/rules_conflict_check.js` (rules for the removed queue dropped).
+
+## Personalized voice alert (Dec 2, 06:00)
+
+* When a reminder alarm opens for the agent whose case it is, or for the coordinator temporarily handling it, the screen also
+  says their name after the alarm sound starts, e.g. "Maria, your reminder for case 5 3 0 0 1 2 3 is due in 5 minutes." For
+  a high-priority case it adds "high priority", and at the ETA it says "is due now". The case number is read digit by digit.
+* It uses the browser's built-in voice: nothing is sent to any server and nothing is saved. It is heard only on that person's
+  own screen. It follows the volume setting and the quiet list, and it stops when the alert is closed or completed.
+  Managers' monitoring alerts are not spoken.
+* Settings → Alerts → "🗣 Voice alert: say my name when my reminder is nearing due (this device)", on by default, with a
+  ▶ Test button. It is greyed out in a browser that has no built-in voice.
+* Nothing else changed: the alarm sounds, pop-ups, timing and saving are as before.
+* Tests: `tests/feature_checks.js` (voice alert checks).
+
+## Voice alerts for every alert, one after another; case closure date; simulation updated (Dec 2, 06:40)
+
+* **Several alerts at once.** Spoken alerts now wait their turn: one at a time, in the order the alerts opened, so none
+  is cut off. Acknowledging or closing an alert drops what it still had to say, and the next one plays. With several due
+  reminders, the next reminder pop-up opens as soon as the current one is completed, snoozed or closed, and it is spoken too.
+* **More alerts with the name spoken** (same switch in Settings → Alerts, this device):
+  * Mentions: "Maria, you were mentioned on case … by …". Case notifications: "Maria, you have a case notification for
+    case …: …".
+  * Maintenance window notices, both the one before the start and the one at the start: "Maria, the maintenance window for
+    case … starts in 3 hr." / "… starts now."
+  * Temporary ownership requests for the coordinator on duty: "John, temporary ownership approval for case …: Maria is off."
+* **Case closure date.**
+  * Completed cases show it on the Closed badge in the case list.
+  * Weekly report: new last column "Case Closure Date".
+  * Report builder: the field is now named "Case Closure Date".
+  * Excel: Extract Excel and Export All → All Cases, Work Orders and Revisits, and the SLA Report all include it.
+  * Older cases without a saved closure time use the time of their "Case closed" line in Case History.
+* **Simulation.** Besides the reminder, case notification, announcement and mention, it now shows a maintenance window
+  notice (before the start, then again at the start 2 minutes later) and a temporary ownership request. All of them give
+  the voice alert, spoken with the name of the agent the alert is for, and the timeline in Settings → Simulation lists them.
+  It still runs only on that screen and saves nothing.
+* Nothing else changed: alarm sounds, pop-ups, timing, saving and realtime updates are as before.
+* Tests: `tests/feature_checks.js` (new checks), new `tests/live_sim_voice.js`.
+
+## Realtime updates and saving checked after the Dec 2 changes (Dec 2, 07:00)
+
+* No code change. Compared with the last version checked before today's changes:
+  * The page's save and sync code is identical: the save queue, sending only what changed, merging checklists from two
+    screens, applying updates from other screens, and the saved case fields.
+  * The browser bridge only adds the page version to each message.
+  * The server changes are limited to three things: changed documents are read in one call (still refreshed whenever the
+    collection changes), a very large collection is not re-sent in full (changes are still sent), and pages on an older
+    version can no longer hold the ownership lease (their saves are still accepted).
+* New two-screen test `tests/live_realtime_all.js`, run against the normal test server and again with `LIGHT=1`, which acts
+  like MongoDB right after a restart. It checks that:
+  * changes from both screens at the same time reach both screens within a second (case fields, checklist items added on
+    each screen, a reminder, a Canceled case closed without the SLA pop-up, a new case, an agent status);
+  * changes made just before a refresh are kept and reach the other screen;
+  * a reminder completed from a spoken alert is saved;
+  * running the simulation writes nothing to the shared cases.
+* All other suites pass again: the browser bridge tests, slow server, typing, keep on close, the server tests, and every
+  two-screen and refresh test. The only failure is the attendance check that depends on the date.
