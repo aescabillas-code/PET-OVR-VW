@@ -1859,3 +1859,76 @@ Two things added today made the screen that runs the end-of-shift check do far m
 * Opening with 1,000 cases measured about 1 s to the first draw and to all cases, the same as before today's updates.
 * Nothing else changed: attendance results (Dec 1 correction, case activity, log-in fix), realtime updates, saving, alarms
   and alerts are the same, and all tests pass.
+
+## Alarms, notices, log-ins and saving showing late (Dec 2, 21:45)
+
+* **One failing step no longer holds everything up.** The page runs its checks every second (hand-over screen checks,
+  drawing the page, maintenance window notices, temporary ownership requests, recording the log-in) and every 0.3 s
+  (alarms, announcements, case alerts, mentions, sounds). These ran one after another without protection: when one step
+  failed, for example on unusual data, every step after it was skipped in that tick, and if the failure repeated, on every
+  tick. Alarms, notices and the log-in then showed late or not at all. Each step now runs on its own, and the log-in is
+  recorded first in the 1-second loop.
+* **Alarms no longer wait for the activity feed.** Alarms waited until both the cases and the case-activity feed had
+  loaded; a slow activity feed held back every alarm. They now wait at most 10 seconds after the cases have loaded.
+* **People on the schedule signed in with a team-member account** now get their own case alarms and their mentions /
+  case notifications, as agents do. Their log-ins have been recorded since this morning. The owner name is compared the
+  same way as everywhere else (aliases count).
+* **Realtime and saving checked:** with three screens open, the page sends about 1 request per second per screen while
+  idle (nothing repeats unnecessarily). A change made on one screen showed on the others in about 1.3–1.7 s with the test
+  server, and about 3 s when every server round trip takes 0.5 s, as on a busy Streamlit server. Nothing in the save or
+  sync code changed.
+* `tests/live_host.py`: optional `STATS=<file>` counts the requests the pages send (for speed checks).
+
+## Coordinators' log-ins; saves, alerts and log-ins reaching other screens faster (Dec 2, 22:30)
+
+* **Coordinators shown Absent.**
+  * A coordinator who signs in with manager access was never recorded: only agent and team-member sign-ins were. Any
+    sign-in of a person on the schedule who is not a manager is now recorded.
+  * The backup path (the sign-in notes read by the screen doing the end-of-shift work) took a leftover "no shift" record
+    from the 04:30 version as "already recorded" and never saved the shift's log-in. It now saves it.
+* **Log-in saved in one step.** The log-in used to be saved with a read and then a write, and the read waited behind the
+  screen's other saves. When the screen already holds the last 3 days of attendance (normally within seconds of opening),
+  the log-in is now saved directly. A save still waiting after 30 s is tried again.
+* **Reads no longer wait behind saves** (`web/shim.js`). While a screen keeps saving (typing, many changes), its single
+  reads waited until the saves stopped: the attendance check, and refreshes after someone else's change. Up to 5 single
+  reads that have waited 2 s or more now go along with the saves. Saves still go first, at most 40 per message, and nothing
+  else in the sync changed.
+* New test `tests/live_coord_login.js`, run normally and with `LIGHT=1` (MongoDB-like). A coordinator's log-in reaches the
+  manager's screen in under 1 s, also with manager access. An agent's log-in and a reminder from a screen that keeps saving
+  every 200 ms arrive in about 1 s, and the last typed value is saved.
+* All other suites pass (realtime, refresh, alarms, maintenance window reminders, voice alerts, attendance).
+
+## Updates reach every screen after a refresh; managers see who runs an older version (Dec 3, 03:00)
+
+* **Why fixes did not show up for some people.** The page was always served from the same address. A browser could keep
+  showing a copy it had stored, even after a refresh, which is why the red "please refresh" message sometimes came back.
+  Pages opened before an update also keep running the code they were opened with until they are refreshed. Those older
+  copies still talked to the new server, which can explain the slow or white openings, saves, alarms and log-ins showing
+  late or not at all, and coordinators' log-ins not being recorded: the fixes for those were never running on their
+  screens.
+* **Fix.** The page address now carries the version (`pet_station_<version>`), so after an update a refresh always loads
+  the new page. A browser can no longer serve an older stored copy. (`streamlit_app.py`; the component's value key stays
+  `pet_station`.)
+* **Managers see who is still on an older version.**
+  * Every page tells the server its version and who is signed in. The server counts the pages seen in the last 2 minutes.
+  * Above Agent Status, managers see "⚠ N open PAT pages on an older version: names — ask them to refresh". Pages opened
+    before this update show in the count, and their names appear once they run this version.
+  * Saves from older pages are still accepted, so work is never lost. Only the ownership lease is refused to them, as
+    before.
+* New stress test `tests/live_rem_race.js` (normal and `LIGHT=1`). Four screens change the same 6 cases at once: one sets
+  a reminder on each, the ownership screen moves owners and requests temporary ownership, and a coordinator and another
+  agent tick items. Everything is kept on every screen and after a refresh, and the alarm goes off.
+* New server tests `tests/test_old_pages.py`. All other suites pass.
+* **After this update:** reboot the app, then ask everyone to refresh PAT once. Anyone the notice still lists should
+  refresh again (Ctrl+Shift+R / Cmd+Shift+R).
+
+## "My Cases" includes temporarily reassigned cases; "🛟 Temporarily mine" filter (Dec 3, 03:30)
+
+* When the owner is on PTO or rest day and a case is temporarily reassigned to the coordinator on duty, the case now shows
+  under **My Cases** for that coordinator, both once approved and while it waits for their approval.
+* New checkbox next to My Cases: **🛟 Temporarily mine** shows only the cases temporarily reassigned to you. Extract Excel
+  lists it among the filters in use.
+* In the case list, a temporarily reassigned case shows the 🛟 badge with the coordinator's name next to the owner (violet:
+  approved; amber: pending).
+* Nothing else changed: the owner stays the case owner, and saving and realtime updates are as before.
+* Tests: `tests/feature_checks.js`.

@@ -967,7 +967,7 @@ class Bridge:
         except Exception:  # noqa: BLE001
             down = False
         base = {"now": now_ms(), "ok": self.err is None and not down, "err": self.err, "store": self.store.kind,
-                "vers": vers, "down": down, "build": getattr(self, "build", "") or APP_BUILD}
+                "vers": vers, "down": down, "build": getattr(self, "build", "") or APP_BUILD, "oldp": self.old_pages()}
         if not msg:
             if isinstance(self.store, MemStore) and not hasattr(self.store, "db"):
                 return self.reply(None)            # memory store: everything is instant anyway
@@ -1042,6 +1042,18 @@ class Bridge:
             self._sizes[key] = n
         return n
 
+    def old_pages(self) -> Dict[str, Any]:
+        """Dec 3: open pages (seen in the last 2 minutes) still running an older version: how many, and the names signed in."""
+        cur = getattr(self, "build", "") or APP_BUILD
+        pg = getattr(self, "pages", None) or {}
+        now = time.time()
+        try:
+            old = [v for v in list(pg.values()) if now - v[0] <= 120 and cur and v[1] != cur]
+            cnt = sum(1 for v in list(pg.values()) if now - v[0] <= 120)
+        except Exception:  # noqa: BLE001
+            return {"n": 0, "of": 0, "names": []}
+        return {"n": len(old), "of": cnt, "names": sorted({v[2] for v in old if v[2]})[:30]}
+
     def handle(self, msg: Dict[str, Any]) -> None:
         cid = str(msg.get("cid") or "?")
         with self.lock:
@@ -1062,6 +1074,13 @@ class Bridge:
             # kept as usual.
             cur_build = getattr(self, "build", "") or APP_BUILD
             stale = bool(cur_build) and str(msg.get("b") or "") != cur_build
+            # Dec 3: which open pages run an older version (and who is signed in there), for the managers' notice
+            pg = getattr(self, "pages", None)
+            if pg is None:
+                pg = self.pages = {}
+            pg[cid] = (now, str(msg.get("b") or "")[:20], str(msg.get("u") or "")[:60])
+            for old in [k for k, v in pg.items() if now - v[0] > 120]:
+                pg.pop(old, None)
             for rid in msg.get("ack") or []:
                 bucket.pop(str(rid), None)
             for r in msg.get("reqs") or []:
@@ -1123,7 +1142,7 @@ class Bridge:
         if not down and isinstance(self.err, str) and ("DbDown" in self.err or "AutoReconnect" in self.err):
             self.err = None                        # the connection is back: clear the old notice
         base = {"now": now_ms(), "ok": self.err is None and not down, "err": self.err, "store": self.store.kind,
-                "vers": vers, "down": down, "build": getattr(self, "build", "") or APP_BUILD}
+                "vers": vers, "down": down, "build": getattr(self, "build", "") or APP_BUILD, "oldp": self.old_pages()}
         if not msg:
             if isinstance(self.store, MemStore) and not hasattr(self.store, "db"):
                 # memory store (tests / no database): reading it is instant
@@ -1341,7 +1360,10 @@ def main() -> None:
         slot.error(store_err)
 
     fe_dir, fe_build = st.cache_resource(show_spinner=False)(frontend_info)()
-    component = components.declare_component("pet_station", path=fe_dir)
+    # Dec 3: the page address carries the version (pet_station_<version>), so after an update a refresh always loads the new
+    # page — a browser can no longer keep showing an older copy it kept (pages then ran old code against the new server:
+    # slow opening, saves and log-ins not showing, the red "please refresh" message coming back). The value key stays.
+    component = components.declare_component("pet_station_" + (fe_build or "x")[:10], path=fe_dir)
     bridge.build = fe_build   # answers carry the page fingerprint (an older open page reloads quietly when idle)
 
     # Speed: the browser talks to the server about once a second. Inside a fragment, each of those messages re-runs only
