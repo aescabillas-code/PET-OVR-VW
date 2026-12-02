@@ -95,7 +95,7 @@
        keeping the server busy for everyone); the rest follow in the next messages */
     (ws.length ? ws.slice(0, 40) : ls.slice(0, 4).concat(gs.slice(0, 25))).forEach(function (p) { p.sent = now; p.tk = tk; reqs.push({ id: p.id, op: p.op, a: p.a }); });
     AWAIT = now;
-    send('streamlit:setComponentValue', { value: { cid: CID, tick: tk, reqs: reqs, ack: ACK.splice(0), have: haveVers() }, dataType: 'json' });
+    send('streamlit:setComponentValue', { value: { cid: CID, tick: tk, reqs: reqs, ack: ACK.splice(0), have: haveVers(), b: window.__PET_BUILD || '' }, dataType: 'json' });
   }
   /* the version of each collection this page already holds: the server sends back only what is newer */
   function haveVers() { var h = {}; try { W.forEach(function (w) { if (w.v != null && (h[w.coll] === undefined || w.v < h[w.coll])) h[w.coll] = w.v; }); Object.keys(BOOT).forEach(function (c) { var b = BOOT[c]; if (b && !b.partial && b.version > 0) h[c] = b.version; }); } catch (e) {} return h; }   // the local copy's version: the server then sends only the documents changed since
