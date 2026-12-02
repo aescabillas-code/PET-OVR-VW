@@ -1995,7 +1995,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
 
     check('54 min late on a 9-hour shift counts 90%', A.run('attCr(54,540)') === 0.9 && A.run('attCr(600,540)') === 0 && A.run('attCr(0,540)') === 1);
     check('log-in times are shown in 24-hour format like the schedule', /^\d{2}:\d{2}$/.test(A.run("attTime(fromLI(ymd(wall(Date.now()))+'T21:07'),ymd(wall(Date.now())))")) && A.run("attTime(fromLI(ymd(wall(Date.now()))+'T21:07'),ymd(wall(Date.now())))") === '21:07' && A.run("attTime(0)") === '—');
-    check('the attendance list and its Excel sheet use the 24-hour time', htmlSrc.includes("${td(attTime(x.in,x.k)+(x.st==='Late'?") && htmlSrc.includes("x.in?attTime(x.in,x.k)+(x.st==='Late'?' LATE':''):''"));
+    check('the attendance list and its Excel sheet use the 24-hour time', htmlSrc.includes("${td((x.in?attTime(x.in,x.k):x.act?") && htmlSrc.includes("x.in?attTime(x.in,x.k)+(x.st==='Late'?' LATE':''):''"));
     check('a LATE tag is shown beside a late log-in time (list and Excel)', htmlSrc.includes('font-bold text-amber-700\\">LATE</span>') || htmlSrc.includes('font-bold text-amber-700">LATE</span>'));
     A.run("ATT_SINCE=Date.now()-2*864e5");
     const gm = J(A.run("JSON.stringify(['At Amy','At Cy'].map(n=>{const a=attOf(n,fromLI(ymd(wall(Date.now()))+'T00:00'),Date.now());return{sch:a.sch,pres:a.pres,abs:a.abs}}))"));
@@ -2223,7 +2223,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('the maintenance window is optional when closing a Canceled case', !A.run("missingFields(getCase('CN-1'))").some(x => /Maintenance/.test(x)) && A.run("(()=>{const c=getCase('CN-1');c.cstatus='Resolved';const r=missingFields(c).includes('Maintenance Window');c.cstatus='Canceled';return r})()"));
     A.run("(()=>{const n=Date.now(),c=mkCase('TL-1','Xr Cy',{});c.ownh=[{n:'Xr Amy',at:n-5*36e5}];c.credit={n:'Xr Amy',at:n-5*36e5};c.log=[{ts:n-3*36e5,action:'Ownership transferred',by:'System',details:'Xr Amy reached end of shift (EOS): case handed over to Xr Ben. Xr Amy → Xr Ben.'},{ts:n-1*36e5,action:'Ownership transferred',by:'System',details:'Balanced. Xr Ben → Xr Cy.'}];CASES.push(c)})()");
     check('who owned a case when: hand-overs in the case history are included even if the saved ownership list missed them', A.run("(()=>{const tl=ownTimeline(getCase('TL-1')),n=Date.now();return [ownerAt(tl,n-4*36e5),ownerAt(tl,n-2*36e5),ownerAt(tl,n-1000)].join()})()") === 'Xr Amy,Xr Ben,Xr Cy');
-    check('attendance keeps the first log-in of the day: it checks the saved record of the shift before writing', !htmlSrc.includes("if(DBON&&!GOT.att)return false;") && htmlSrc.includes("if(x&&x.in&&+x.in<=tin){ATT[id]=x;ATT_OK.add(id);return}"));
+    check('attendance keeps the first log-in of the day: it checks the saved record of the shift before writing', !htmlSrc.includes("if(DBON&&!GOT.att)return false;") && htmlSrc.includes("if(okRec(x)&&+x.in<=tin){ATT[id]=x;ATT_OK.add(id);return}"));
     A.run("CASES=CASES.filter(c=>!['CN-1','TL-1'].includes(c.id))");
     // Nov 20: the built-in sample schedule (e.g. Lucille Layug) is never shown or saved when the database is on
     A.run("window.__w9=wq;window.__n9=0;wq=(k,fn)=>{if(k==='staff')__n9++;else return __w9(k,fn)};window.__S9=STAFF;window.__D9=STAFF_DOC;window.__L9=STAFFLOADED;window.__db9=DBON;DBON=true;SIMON=false;STAFF=DEMO_STAFF;STAFF_DOC=null;STAFFLOADED=false;ME={role:'manager',name:'Jeff Bote'};saveStatus('Lucille Layug');saveStaff(true,true)");
@@ -2568,6 +2568,42 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
   // ---------- Dec 2 (06:20): the simulation shows the new alerts ----------
   {
     check('simulation: maintenance window notice (before the start, then at the start) and a temporary ownership request, with voice alerts; listed in the timeline', htmlSrc.includes('m.simMw=true') && htmlSrc.includes("st:'pend',sim:true") && htmlSrc.includes('temporary ownership request for the coordinator on duty (🗣 voice alert)') && htmlSrc.includes('Manager/Coordinator mention (🗣 voice alert)') && A.run("String(mwnList+'').includes('c.simMw')") && A.run("String(tmpList+'').includes('t.sim')"));
+  }
+  // ---------- Dec 2 (12:10): December 1 attendance — only Roland De Juan Absent; corrections; case activity counts as present ----------
+  {
+    const r = J(A.run(`JSON.stringify((()=>{const sv=STAFF,since=ATT_SINCE,me=ME,keep=CASES.slice(),fx=ATTFIX;const ag=n=>({name:n,role:'Support',start:'09:00',end:'18:00',days:[1,1,1,1,1,1,1]});
+      STAFF=STAFF.concat([ag('Roland De Juan'),ag('Dj Present'),ag('Dj Worked'),ag('Dj Nolog')]);STAFF.forEach(p=>{if(!p.sch)p.sch=mkSch(p)});ensureMgrs(STAFF);ATT_SINCE=new Date('2026-10-01T00:00:00').getTime();
+      const d1=new Date('2026-12-01T00:00:00').getTime(),d1e=new Date('2026-12-01T23:59:00').getTime(),k='2026-12-01';['Roland De Juan','Dj Present','Dj Worked','Dj Nolog'].forEach(n=>{delete ATT[attId(n,k)];delete ATT[attId(n,k)+'_ns']});
+      ATT[attId('Roland De Juan',k)]={n:'Roland De Juan',d:k,in:null,absent:true};ATT[attId('Dj Nolog',k)]={n:'Dj Nolog',d:k,in:null,absent:true};ATT[attId('Dj Present',k)]={n:'Dj Present',d:k,in:new Date('2026-12-01T09:20:00').getTime()};
+      const st1=n=>{const l=attOf(n,d1,d1e).list.filter(x=>x.k===k);return l.length?l[0].st:''};
+      const out={roland:st1('Roland De Juan'),nolog:st1('Dj Nolog'),present:st1('Dj Present'),builtIn:!!ATTFIX.days[k]};
+      // another day: no log-in, but cases updated during the shift -> Present (case activity); no activity -> Absent
+      const k2='2026-11-25',e2=new Date('2026-11-25T00:00:00').getTime(),e2e=new Date('2026-11-25T23:59:00').getTime();['Dj Worked','Dj Nolog'].forEach(n=>delete ATT[attId(n,k2)]);
+      const c=mkCase('DJ-1','Dj Worked',{});c.log.push({id:'dj',action:'Note added',by:'Dj Worked',ts:new Date('2026-11-25T10:05:00').getTime(),details:'x'});CASES.push(c);WORKX=null;
+      const w=attOf('Dj Worked',e2,e2e).list.find(x=>x.k===k2),nw=attOf('Dj Nolog',e2,e2e).list.find(x=>x.k===k2);out.worked=w&&w.st;out.act=!!(w&&w.act);out.notWorked=nw&&nw.st;
+      // a manager corrects one shift, then undoes it
+      ME={role:'manager',name:'Jeff Bote'};const db=DBON;DBON=false;attMark('Dj Nolog',k2,'present');out.marked=attOf('Dj Nolog',e2,e2e).list.find(x=>x.k===k2).st;attMark('Dj Nolog',k2,null);out.undone=attOf('Dj Nolog',e2,e2e).list.find(x=>x.k===k2).st;DBON=db;
+      CASES.length=0;keep.forEach(x=>CASES.push(x));WORKX=null;ATTFIX=fx;STAFF=sv;ATT_SINCE=since;ME=me;return out})())`));
+    check('December 1: only Roland De Juan is Absent (built in, as instructed)', r.builtIn && r.roland.startsWith('Absent'), JSON.stringify(r));
+    check('... agents with no log-in recorded that day count as present', r.nolog === 'Present (corrected)', JSON.stringify(r));
+    check('... a log-in on record keeps its own time/status', r.present === 'Late' || r.present === 'On time', JSON.stringify(r));
+    check('an agent with no log-in recorded who updated cases during the shift is Present (case activity), not Absent', r.worked === 'Present (case activity)' && r.act && r.notWorked === 'Absent', JSON.stringify(r));
+    check('a manager can mark a shift present and undo it (Attendance details)', r.marked === 'Present (corrected)' && r.undone === 'Absent', JSON.stringify(r));
+    check('the end-of-shift check does not mark someone Absent who worked cases during the shift or was corrected', A.run("String(attEosCheck+'').includes('if(!workReady()||workAt(p.name,sh.st,sh.en,true))return')"));
+  }
+  // ---------- Dec 2 (13:10): a "no shift" record saved by the 04:30 version no longer blocks the day's real log-in ----------
+  {
+    const r = J(A.run(`JSON.stringify((()=>{const T=m=>{m=((m%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')},nm=minOf(simNow());
+      const sv=STAFF,me=ME,db=DBON,q=dbq;STAFF=STAFF.concat([{name:'Ns Old',role:'Support',start:T(nm-10),end:T(nm+500),days:[1,1,1,1,1,1,1]}]);STAFF.forEach(p=>{if(!p.sch)p.sch=mkSch(p)});ensureMgrs(STAFF);
+      const p=pers('Ns Old'),sh=shiftAt(p,Date.now()),id=attId('Ns Old',sh.k);const stale={n:'Ns Old',d:sh.k,sch:'',st:sh.st-9*36e5,en:sh.st-9*36e5,in:sh.st-9*36e5,late:0,ts:sh.st-9*36e5,ns:true};
+      const saved={['att/'+id]:stale},sets=[];ATT[id]=stale;ATT_OK.add(id);ATTPEND.clear();delete ATT_MINE[id];DBON=true;
+      dbq={doc:k=>({get:()=>Promise.resolve(saved[k]?{exists:true,data:()=>saved[k]}:{exists:false}),set:d=>{sets.push([k,d]);saved[k]=d;return Promise.resolve()},onSnapshot(){}}),collection:()=>q.collection()};
+      const before=!!(attGet('Ns Old',sh.k,sh.st,sh.en)||{}).in;ME={role:'agent',name:'Ns Old'};SAVED_PENDING=false;const rec=recordAtt();
+      window.__nso={id,sets,saved,sh,before,rec,restore:()=>{STAFF=sv;ME=me;DBON=db;dbq=q}};return{before,rec}})())`));
+    await sleep(100);
+    const r2 = J(A.run(`JSON.stringify((()=>{const x=__nso,a=ATT[x.id],o={before:x.before,rec:x.rec,saved:x.sets.some(s=>s[0]==='att/'+x.id&&!s[1].ns&&s[1].in>=x.sh.st-120*6e4),shows:!!(attGet('Ns Old',x.sh.k,x.sh.st,x.sh.en)||{}).in,ns:!!(a&&a.ns)};delete ATT[x.id];x.restore();return o})())`));
+    check('the stale "no shift" record of the morning does not count as the shift\'s log-in', r2.before === false, JSON.stringify(r2));
+    check('... the shift\'s real log-in is saved over it and the log-in time shows (it was blocked before)', r2.rec === true && r2.saved && r2.shows && !r2.ns, JSON.stringify(r2));
   }
   // ---------- Dec 2 (white screen): one case with a maintenance window date that cannot be shown no longer stops the page ----------
   {
