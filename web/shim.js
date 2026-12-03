@@ -240,9 +240,24 @@
     if (b) b.onclick = function () { try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) {} setTimeout(function () { try { location.reload(); } catch (e) {} }, 150); };
   }
   setInterval(buildBanner, 3000);
+  /* Dec 4: a page that has only just opened and finds it is an older copy kept by the browser (the server hands out a newer
+     version) loads the new one by itself — once, within its first 30 seconds and only before anyone has clicked or typed,
+     so nothing can be interrupted. A page that is in use only shows the red bar; nothing ever reloads while people work. */
+  var TOUCHED = false;
+  try { ['pointerdown', 'keydown', 'input', 'touchstart'].forEach(function (ev) { window.addEventListener(ev, function () { TOUCHED = true; }, true); }); } catch (e) {}
+  function freshCopy(build) {
+    try {
+      if (TOUCHED || !(window.performance && performance.now() < 30000)) return false;
+      var k = 'pet_fresh_' + build; if (sessionStorage.getItem(k)) return false; sessionStorage.setItem(k, '1');
+      var u = String(location.href).replace(/([?&])petv=[^&#]*&?/, '$1').replace(/[?&]$/, '');
+      u += (u.indexOf('?') < 0 ? '?' : '&') + 'petv=' + encodeURIComponent(build);
+      try { obFlush(); } catch (e) {}
+      location.replace(u); return true;
+    } catch (e) { return false; }
+  }
   function onRender(d) {
     var r = (d.args || {}).reply || {};
-    if (r.build && window.__PET_BUILD && r.build !== window.__PET_BUILD && !NEWBUILD) { NEWBUILD = r.build; setTimeout(buildBanner, 0); }
+    if (r.build && window.__PET_BUILD && r.build !== window.__PET_BUILD && !NEWBUILD) { if (freshCopy(r.build)) return; NEWBUILD = r.build; setTimeout(buildBanner, 0); }
     if (r.oldp) window.__petOldPages = r.oldp;   // Dec 3: open pages on an older version (managers see who)
     var first = !SYNC;
     if (typeof r.now === 'number') { var sk = r.now - Date.now(); SKEW = SKEW == null ? sk : SKEW * 0.8 + sk * 0.2; }   // the server's clock (Nov 17)
