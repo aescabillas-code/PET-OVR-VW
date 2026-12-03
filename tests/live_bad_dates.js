@@ -34,7 +34,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const st = await A.evaluate(() => ({ tiles: document.querySelectorAll('#stats > div').length, rows: document.querySelectorAll('#rows tr').length, me: ME && ME.role, n: CASES.length, body: document.body.innerText.length }));
     await A.evaluate(() => { try { setDash('all'); mwTile(); setDash('all'); ['PZ-1','PZ-2','PZ-3','PZ-4','PZ-5','PZ-6','PZ-7','PZ-8','PZ-9','PZ-10'].forEach(id => { try { openCaseModal(id); hide('case-modal'); openId = null } catch (e) { console.error('open ' + id + ' ' + e) } }); openSettings(); setTabTo('reports'); rptView('trend'); setTabTo('alerts') } catch (e) { console.error('ui ' + e) } });
     await sleep(1500);
-    check(role + ' screen opens and draws every case, including ones with broken maintenance window dates', st.tiles === 5 && st.rows === 10 && st.n === 10, st);
+    check(role + ' screen opens and draws every case, including ones with broken maintenance window dates', st.tiles === 6 && st.rows === 10 && st.n === 10, st);
   }
   check('no errors while drawing (before the fix: "render RangeError: Invalid time value" on every refresh = white screen)', !errs.length, errs.slice(0, 3));
   await b.close(); console.log(fails ? 'RESULT: FAIL (' + fails + ')' : 'RESULT: PASS'); process.exit(fails ? 1 : 0);

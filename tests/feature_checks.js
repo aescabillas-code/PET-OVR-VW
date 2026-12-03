@@ -378,7 +378,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
   A.run("setDash('active')"); check('Active tile shows only open cases', !ids().includes('TILE-CLOSED') && ids().length >= 4);
   A.run("ackTile()"); check('Due tile filters to cases with due reminders', ids().join() === 'SORT-OVERDUE' && String(A.els['stats'].innerHTML).includes('stat-sel'));
   A.run("ackTile()"); check('clicking the Due tile again clears the filter', ids().length >= 4);
-  check('tiles are clickable', (String(A.els['stats'].innerHTML).match(/onclick=/g) || []).length === 5);   // Nov 27: + Maintenance Window Reminder
+  check('tiles are clickable', (String(A.els['stats'].innerHTML).match(/onclick=/g) || []).length === 6);   // Nov 27: + Maintenance Window Reminder; Dec 3: + Awaiting Closure Confirmation
 
   // ---------- the profile stays until another profile is selected ----------
   A.run("ME={role:'manager',name:'Jeff Bote'};checkMe()");
@@ -411,7 +411,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
   check('a transferred case stays in the first agent\'s daily count', A.run("credOf(CASES[0]).n")===A.run("__o")&&A.run("dayN(__o,simNow())")>=1);
 
   // ---------- statuses, same-case-number merge, daily trend ----------
-  check('case statuses are FE Name, Tracking Number, Service Window, Scheduled, TR2, Resolved, Canceled', JSON.stringify(A.run("CSTAT"))===JSON.stringify(['FE Name','Tracking Number','Service Window','Scheduled','TR2','Resolved','Canceled']));
+  check('case statuses are FE Name, Tracking Number, Service Window, Scheduled, TR2, Resolved, Canceled, Awaiting Closure Confirmation', JSON.stringify(A.run("CSTAT"))===JSON.stringify(['FE Name','Tracking Number','Service Window','Scheduled','TR2','Resolved','Canceled','Awaiting Closure Confirmation']));
   check('a legacy "Scheduled TR2" status is read as Scheduled', A.run("cx({cstatus:'Scheduled TR2'}).cstatus")==='Scheduled');
   A.run("ACCOUNTS=['Account A','Account Z'];BKM=bkParse([['Case Type','Case Number','Account Name','Received on PET Queue','SFDC Case ID(s)','Model Number'],['Aruba','AR-5000','Account A','2026-11-10 09:30','5001','' ],['Aruba','AR-5000','Account A','2026-11-10 09:30','5002','AP-635'],['Aruba','AR-5000','Account A','2026-11-10 09:30','5001,5003',''],['Aruba','AR-5001','Account A','2026-11-10 10:00','6001',''],['Aruba','AR-5000','Account Z','2026-11-10 09:30','5009','']]);");
   check('rows with the same Aruba case number are combined into one case', A.run("BKM.rows.filter(r=>!r.errs.length).length")===2 && A.run("BKM.merged")===2);
@@ -2437,12 +2437,12 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
       check('(Dec 2, 05:00) round 3 already done on the live app: round 4 still runs once', A.run("(()=>{const o=OWN2;OWN2={done:true,round:3,at:1};const d=redistDone();OWN2=o;return d})()") === false && A.run('REDIST_ROUND') === 4 && A.run('REDIST_GUARD') === 7*24*36e5);
       const r0 = A.run("(()=>{const keep=CASES.slice();CASES.length=0;OWN2={done:true};redistDo([]);const d=redistDone();CASES.length=0;keep.forEach(c=>CASES.push(c));return d})()");
       check('round 2 is not marked done while no active case is loaded (round 1 could be: nothing was shared)', r0 === false);
-      A.run(`(()=>{window.__keepC=CASES.slice();CASES.length=0;for(let i=1;i<=4;i++)CASES.push(mkCase('R2-'+i,'Ow A',{}));CASES.forEach(c=>c.items=[]);OWN2={done:true,at:1};
+      A.run(`(()=>{window.__keepC=CASES.slice();CASES.length=0;for(let i=1;i<=4;i++)CASES.push(mkCase('R2-'+i,'Ow A',{}));CASES.forEach(c=>c.items=[]);window.__r2=CASES.slice();OWN2={done:true,at:1};
         const out=[];for(let i=1;i<=4;i++){const c=mkCase('R2-OLD'+i,'Ow A',{});c.items=[];out.push({c,raw:JSON.parse(JSON.stringify(fullDoc(c)))})}redistFetch=()=>Promise.resolve(out);window.__out=out;redistOnce()})()`);
       await sleep(150);
-      const r1 = J(A.run("JSON.stringify((()=>{const cnt={};CASES.concat(__out.map(x=>x.c)).forEach(c=>{cnt[c.owner]=(cnt[c.owner]||0)+1});return{cnt,done:redistDone(),cases:OWN2.cases,old:__out.map(x=>x.c.owner),pend:__out.filter(x=>PEND.has(x.c.id)||OWN2.map[x.c.id]===x.c.owner).length}})())"));
+      const r1 = J(A.run("JSON.stringify((()=>{const cnt={};__r2.concat(__out.map(x=>x.c)).forEach(c=>{cnt[c.owner]=(cnt[c.owner]||0)+1});return{cnt,done:redistDone(),cases:OWN2.cases,old:__out.map(x=>x.c.owner),pend:__out.filter(x=>PEND.has(x.c.id)||OWN2.map[x.c.id]===x.c.owner).length}})())"));
       check('... it shares the active cases that are not in the page too (8 cases, 5 people: 1 or 2 each) and saves them', r1.done && r1.cases === 8 && Object.values(r1.cnt).every(v => v === 1 || v === 2) && Object.keys(r1.cnt).length === 5 && r1.pend === 4, r1);
-      const g = J(A.run(`JSON.stringify((()=>{const a=getCase('R2-1'),b=getCase('R2-2'),ta=a.owner,tb=b.owner;
+      const g = J(A.run(`JSON.stringify((()=>{CASES.length=0;__r2.forEach(c=>CASES.push(c));const a=getCase('R2-1'),b=getCase('R2-2'),ta=a.owner,tb=b.owner;
         reassign(a,HOQ,'old screen hand-over');           // automatic move (e.g. a screen on the older version)
         const other=['Ow A','Ow B','Ow C','Co One','Co Two'].find(n=>n!==tb);reassign(b,other,'Transferred by hand','Co One');
         redistGuard(Date.now());return{a:a.owner===ta,b:b.owner===other}})())`));
@@ -2472,6 +2472,32 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('... the case list and case window show the cover', A.run("coverBadge(getCase('PT-1'))").includes('🛟 Co Two'));
     A.run(`(()=>{const p=pers('Ow P');p.msch={};RID++;coverTick(Date.now())})()`);
     check('owner on duty again: the case is back with them (cover ended, logged)', tm('PT-1') === null && tm('PT-2') === null && A.run("getCase('PT-1').log.some(l=>l.action==='Temporary ownership ended')") === true && A.run("getCase('PT-1').owner") === 'Ow P');
+    // (3b) Dec 4: an alarm not acknowledged and updated keeps the case moving to the next coordinator on duty at each end of shift
+    {
+      const r = J(A.run(`JSON.stringify((()=>{const n=Date.now(),k=dkey(wall(n)),sv=STAFF.map(p=>Object.assign({},p)),svC=COORDS.slice(),svCod=JSON.parse(JSON.stringify(COD)),svNP=nextPop,out={};
+        STAFF.push(${JSON.stringify(ag('Co Old', -600, -60))},${JSON.stringify(ag('Co Three', -30, 400))});COORDS=['Co One','Co Two','Co Old','Co Three'];
+        const p=pers('Ow P');p.msch={};p.msch[k]='PTO';p.msch[dkey(wall(n+864e5))]='PTO';
+        const c=mkCase('PT-R','Ow P',{});c.items=[{id:'ra',text:'Call the site',done:false,rem:{at:n-2*36e5,text:'Call the site',by:'Ow P',setAt:n-5*36e5}}];c.tmp={n:'Co Old',from:'Ow P',at:n-3*36e5,due:n-2*36e5,kind:'alarm',st:'ok'};CASES.push(c);
+        const T=()=>{OWN_T=0;RID++;coverTick(Date.now())},tm=()=>JSON.parse(JSON.stringify(c.tmp||null));
+        T();out.m1=tm();out.log1=c.log.filter(l=>l.action==='Temporary ownership moved').map(l=>l.details);
+        T();out.m2=tm();
+        const one=pers('Co One'),o1={s:one.start,e:one.end};const tt=m=>{m=((m%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')},nmn=minOf(simNow());
+        one.start=tt(nmn-600);one.end=tt(nmn-5);COD={cur:{n:'Co Three',from:Date.now()},hist:[]};T();out.m3=tm();
+        // the new holder gets the open alarm again (the real acknowledge alarm, not the monitoring one), once
+        nextPop=()=>{};ME={role:'agent',coord:true,name:'Co Three'};SIM_USER='Co Three';applyMe();remQueue=[];remCheck();out.q1=remQueue.filter(q=>q.cid==='PT-R').map(q=>q.mode);remQueue=[];remCheck();out.q2=remQueue.filter(q=>q.cid==='PT-R').length;remQueue=[];nextPop=svNP;
+        // acknowledged and documented, but no next alarm yet: still open
+        c.items[0].rem.done={text:'Called',by:'Co Three',at:Date.now()};c.items[0].done=true;out.why1=coverOpenWhy(c,c.tmp,Date.now());
+        const three=pers('Co Three');three.start=tt(nmn-600);three.end=tt(nmn-5);one.start=o1.s;one.end=o1.e;COD={cur:{n:'Co One',from:Date.now()},hist:[]};T();out.m4=tm();
+        // the next alarm is set: no longer open, the case stays where it is
+        c.items.push({id:'rb',text:'Follow up',done:false,rem:{at:Date.now()+36e5,text:'Follow up',by:'Co One',setAt:Date.now()}});out.why2=coverOpenWhy(c,c.tmp,Date.now());const nb=c.log.filter(l=>l.action==='Temporary ownership moved').length;T();out.moves=c.log.filter(l=>l.action==='Temporary ownership moved').length-nb;out.m5=tm();
+        CASES.splice(CASES.indexOf(c),1);STAFF=sv;COORDS=svC;COD=svCod;ME={role:'manager',name:'Jeff Bote'};SIM_USER='Jeff Bote';applyMe();return out})())`));
+      check('cover rule (Dec 4): an alarm not acknowledged and updated when the covering coordinator\'s shift ended moves the case to the coordinator on duty (approval asked, logged with the reason)', r.m1 && r.m1.n === 'Co One' && r.m1.prev === 'Co Old' && r.m1.st === 'pend' && r.m1.rot === 1 && /not acknowledged and updated/.test(r.log1[0] || ''), r);
+      check('... it stays with that coordinator while they are on shift', r.m2 && r.m2.n === 'Co One' && r.m2.rot === 1, r.m2);
+      check('... at their end of shift it moves on to the next coordinator on duty, and so on', r.m3 && r.m3.n === 'Co Three' && r.m3.prev === 'Co One' && r.m3.rot === 2, r.m3);
+      check('... the coordinator now holding it gets the open alarm again (acknowledge alarm, not the monitoring one), only once', JSON.stringify(r.q1) === '["owner"]' && r.q2 === 0, r);
+      check('... acknowledged but no next alarm set: still moving at the end of shift', r.why1 === 'no next alarm has been set' && r.m4 && r.m4.n === 'Co One' && r.m4.rot === 3, r);
+      check('... once the next alarm is set it stops moving', r.why2 === '' && r.moves === 0 && r.m5 && r.m5.n === 'Co One', r);
+    }
     // (4) maintenance windows scheduled per day: Reports → Daily trend (table + Excel) and the Report builder (Dec 2, 02:40)
     A.run("ME={role:'manager',name:'Jeff Bote'};SIM_USER='Jeff Bote';applyMe();RID++");
     const key = A.run("toLIET(getCase('PT-3').mw.s).slice(0,10)");
@@ -2570,14 +2596,26 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
   {
     check('simulation: maintenance window notice (before the start, then at the start) and a temporary ownership request, with voice alerts; listed in the timeline', htmlSrc.includes('m.simMw=true') && htmlSrc.includes("st:'pend',sim:true") && htmlSrc.includes('temporary ownership request for the coordinator on duty (🗣 voice alert)') && htmlSrc.includes('Manager/Coordinator mention (🗣 voice alert)') && A.run("String(mwnList+'').includes('c.simMw')") && A.run("String(tmpList+'').includes('t.sim')"));
   }
-  // ---------- Dec 2 (12:10): December 1 attendance — only Roland De Juan Absent; corrections; case activity counts as present ----------
+  // ---------- Dec 4 (02:52): saves waiting behind one on its way are never lost when the page goes away ----------
+  {
+    const r = J(A.run(`JSON.stringify((()=>{const calls=[];let rel;wq('cTEST',()=>{calls.push('first');return new Promise(r=>{rel=r})});wq('cTEST',()=>{calls.push('alarm')});wq('cTEST',()=>{calls.push('item')});
+      const before=calls.slice();wqFlush();const after=calls.slice();rel();window.__wqc=calls;return {before,after}})())`));
+    await new Promise(r => setTimeout(r, 50)); r.end = J(A.run('JSON.stringify(window.__wqc)'));
+    check('page going away: saves waiting behind one still on its way are sent at once (none lost), in order, and never twice', r.before.length <= 1 && JSON.stringify(r.after) === '["first","alarm","item"]' && JSON.stringify(r.end) === '["first","alarm","item"]', JSON.stringify(r));
+  }
+  check('... the page-closing handler sends them, and remembers the open case / alarm form', /try\{flushSaves\(\)\}catch\(e\)\{\}try\{wqFlush\(\)\}catch\(e\)\{\}try\{toolFlush\(\)\}catch\(e\)\{\}try\{uiKeep\(\)\}catch\(e\)\{\}\}\)/.test(htmlSrc));
+  check('alarm set / removed / completed and a new checklist item are saved at once', ["logc(c,'Reminder set',SIM_USER,`${fmt12(d)} — ${text}`);saveCrit(c);", "logc(c,'Reminder removed',SIM_USER,it.text.slice(0,50));saveCrit(c);", "logc(c,'Item auto-completed','System',it.text.slice(0,60));saveCrit(c);", "logc(c,'Item added',SIM_USER,v.slice(0,50));saveCrit(c);"].every(x => htmlSrc.includes(x)));
+  // ---------- Dec 4: scroll bars (Add a new case window, cases table, page) ----------
+  check('the "Add a new case" window scrolls again (the rounded-corner theme no longer hides its scroll bar)', htmlSrc.includes('body.cute #add-card{overflow-x:hidden;overflow-y:auto}') && htmlSrc.indexOf('body.cute #add-card{overflow-x:hidden;overflow-y:auto}') > htmlSrc.indexOf('body.cute #case-modal>div,body.cute #settings>div,body.cute #add-card'));
+  check('... the page, the cases table and that window have visible scroll bars', htmlSrc.includes('#main,#cases-scroll,#add-card{scrollbar-width:auto!important}') && htmlSrc.includes('#main::-webkit-scrollbar,#cases-scroll::-webkit-scrollbar,#add-card::-webkit-scrollbar{width:12px'));
+  // ---------- Dec 2 (12:10) / Dec 4: the built-in December 1 correction is removed (missed log-ins are fixed with "＋ Log-in"); per-shift corrections; case activity counts as present ----------
   {
     const r = J(A.run(`JSON.stringify((()=>{const sv=STAFF,since=ATT_SINCE,me=ME,keep=CASES.slice(),fx=ATTFIX;const ag=n=>({name:n,role:'Support',start:'09:00',end:'18:00',days:[1,1,1,1,1,1,1]});
       STAFF=STAFF.concat([ag('Roland De Juan'),ag('Dj Present'),ag('Dj Worked'),ag('Dj Nolog')]);STAFF.forEach(p=>{if(!p.sch)p.sch=mkSch(p)});ensureMgrs(STAFF);ATT_SINCE=new Date('2026-10-01T00:00:00').getTime();
       const d1=new Date('2026-12-01T00:00:00').getTime(),d1e=new Date('2026-12-01T23:59:00').getTime(),k='2026-12-01';['Roland De Juan','Dj Present','Dj Worked','Dj Nolog'].forEach(n=>{delete ATT[attId(n,k)];delete ATT[attId(n,k)+'_ns']});
       ATT[attId('Roland De Juan',k)]={n:'Roland De Juan',d:k,in:null,absent:true};ATT[attId('Dj Nolog',k)]={n:'Dj Nolog',d:k,in:null,absent:true};ATT[attId('Dj Present',k)]={n:'Dj Present',d:k,in:new Date('2026-12-01T09:20:00').getTime()};
       const st1=n=>{const l=attOf(n,d1,d1e).list.filter(x=>x.k===k);return l.length?l[0].st:''};
-      const out={roland:st1('Roland De Juan'),nolog:st1('Dj Nolog'),present:st1('Dj Present'),builtIn:!!ATTFIX.days[k]};
+      const out={roland:st1('Roland De Juan'),nolog:st1('Dj Nolog'),present:st1('Dj Present'),builtIn:!!ATTFIX.days};attFixSet({days:{'2026-12-01':{absent:['Roland De Juan']}},marks:{}});out.savedDay=st1('Dj Nolog');attFixSet({marks:{}});
       // another day: no log-in, but cases updated during the shift -> Present (case activity); no activity -> Absent
       const k2='2026-11-25',e2=new Date('2026-11-25T00:00:00').getTime(),e2e=new Date('2026-11-25T23:59:00').getTime();['Dj Worked','Dj Nolog'].forEach(n=>delete ATT[attId(n,k2)]);
       const c=mkCase('DJ-1','Dj Worked',{});c.log.push({id:'dj',action:'Note added',by:'Dj Worked',ts:new Date('2026-11-25T10:05:00').getTime(),details:'x'});CASES.push(c);WORKX=null;
@@ -2585,8 +2623,8 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
       // a manager corrects one shift, then undoes it
       ME={role:'manager',name:'Jeff Bote'};const db=DBON;DBON=false;attMark('Dj Nolog',k2,'present');out.marked=attOf('Dj Nolog',e2,e2e).list.find(x=>x.k===k2).st;attMark('Dj Nolog',k2,null);out.undone=attOf('Dj Nolog',e2,e2e).list.find(x=>x.k===k2).st;DBON=db;
       CASES.length=0;keep.forEach(x=>CASES.push(x));WORKX=null;ATTFIX=fx;STAFF=sv;ATT_SINCE=since;ME=me;return out})())`));
-    check('December 1: only Roland De Juan is Absent (built in, as instructed)', r.builtIn && r.roland.startsWith('Absent'), JSON.stringify(r));
-    check('... agents with no log-in recorded that day count as present', r.nolog === 'Present (corrected)', JSON.stringify(r));
+    check('December 1: no built-in correction any more — a missing log-in is Absent like any other day (fixed with "＋ Log-in")', !r.builtIn && r.roland.startsWith('Absent') && r.nolog.startsWith('Absent'), JSON.stringify(r));
+    check('... an old whole-day correction saved in the database (config/attfix days) is ignored', r.savedDay.startsWith('Absent'), JSON.stringify(r));
     check('... a log-in on record keeps its own time/status', r.present === 'Late' || r.present === 'On time', JSON.stringify(r));
     check('an agent with no log-in recorded who updated cases during the shift is Present (case activity), not Absent', r.worked === 'Present (case activity)' && r.act && r.notWorked === 'Absent', JSON.stringify(r));
     check('a manager can mark a shift present and undo it (Attendance details)', r.marked === 'Present (corrected)' && r.undone === 'Absent', JSON.stringify(r));
@@ -2657,12 +2695,12 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
       const sv=STAFF,me=ME,db=DBON,q=dbq;STAFF=STAFF.concat([{name:'Ai Absent',role:'Support',start:T(nm-90),end:T(nm+300),days:[1,1,1,1,1,1,1]},{name:'Ai Has',role:'Support',start:T(nm-90),end:T(nm+300),days:[1,1,1,1,1,1,1]}]);STAFF.forEach(p=>{if(!p.sch)p.sch=mkSch(p)});ensureMgrs(STAFF);
       const pa=pers('Ai Absent'),sh=shiftAt(pa,Date.now(),0),id=attId('Ai Absent',sh.k),ph=pers('Ai Has'),shh=shiftAt(ph,Date.now(),0),idh=attId('Ai Has',shh.k);delete ATT[id];ATT[idh]={n:'Ai Has',d:shh.k,in:shh.st+5*60000,st:shh.st,en:shh.en,ts:Date.now()};
       const saved={},sets=[];DBON=true;dbq={doc:k=>({get:()=>Promise.resolve(saved[k]?{exists:true,data:()=>saved[k]}:{exists:false}),set:d=>{sets.push([k,d]);saved[k]=d;return Promise.resolve()},onSnapshot(){}}),collection:()=>q.collection()};
-      const before=isAbsentNow(pa,Date.now());
+      const sin0=ATT_SINCE,ga0=GOT.att,ao0=ATT_OFF;ATT_SINCE=ATT_SINCE||Date.now()-90*864e5;GOT.att=1;ATT_OFF=false;window.__aires=()=>{ATT_SINCE=sin0;GOT.att=ga0;ATT_OFF=ao0};const before=isAbsentNow(pa,Date.now());window.__aidbg={on:attOn(),sh:!!shiftAt(pa,Date.now(),0),rec:ATT[id]||null,ga:attGet('Ai Absent',sh.k,sh.st,sh.en)||null,fx:attFixOf('Ai Absent',sh.k),grace:sh.st<attGraceEnd(),since:ATT_SINCE};
       ME={role:'agent',name:'Ai Has'};attInForm('Ai Absent',sh.k,sh.st);const agentNoForm=String(attInForm).includes("if(ME.role!=='manager'){note('Manager access required');return}")&&String(attSaveIn).includes("if(ME.role!=='manager'){note('Manager access required');return}");
       ME={role:'manager',name:'Jeff Bote'};attInForm('Ai Absent',sh.k,sh.st);const form=!!document.getElementById('ain-t');const hh=String(new Date(wall(sh.st+20*60000)).getHours()).padStart(2,'0'),mm=String(new Date(wall(sh.st+20*60000)).getMinutes()).padStart(2,'0');document.getElementById('ain-t').value=hh+':'+mm;attSaveIn('Ai Absent',sh.k,sh.st);
       const after=isAbsentNow(pa,Date.now()),loc=ATT[id];
       attInForm('Ai Has',shh.k,shh.st);document.getElementById('ain-t').value=hh+':'+mm;const n0=sets.length;attSaveIn('Ai Has',shh.k,shh.st);const keptOther=ATT[idh].in===shh.st+5*60000&&sets.length===n0;
-      window.__ain={id,sets,restore:()=>{delete ATT[id];delete ATT[idh];STAFF=sv;ME=me;DBON=db;dbq=q}};return{before,agentNoForm,form,after,late:loc&&loc.late,src:loc&&loc.src,by:loc&&loc.by,keptOther}})())`));
+      window.__ain={id,sets,restore:()=>{delete ATT[id];delete ATT[idh];STAFF=sv;ME=me;DBON=db;dbq=q;__aires()}};return{before,dbg:__aidbg,agentNoForm,form,after,late:loc&&loc.late,src:loc&&loc.src,by:loc&&loc.by,keptOther}})())`));
     await sleep(100);
     const r2 = J(A.run(`JSON.stringify((()=>{const x=__ain,s=x.sets.find(z=>z[0]==='att/'+x.id);const o={saved:!!s,inSaved:s&&!!s[1].in,src:s&&s[1].src};x.restore();return o})())`));
     check('Agent Status / Attendance: a manager (or the developer) can add the log-in time of someone tagged Absent; they are no longer Absent', r.before === true && r.form && r.after === false && r.late === 20, JSON.stringify(r));
@@ -2670,6 +2708,44 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('... an existing log-in is never overwritten; agents cannot open it', r.keptOther && r.agentNoForm, JSON.stringify(r));
     check('the end-of-shift check saves the first case update as the log-in when none was saved (so the database has it)', A.run("String(attEosCheck+'').includes(\"src:'activity'\")"));
   }
+  // ---------- Dec 3: saving — one checklist item changed on two screens keeps both changes; the merge base is always sent ----------
+  {
+    const r = J(A.run(`JSON.stringify((()=>{const m1=mergeById([{id:'a',text:'Call',done:false}],[{id:'a',text:'Call',done:true,doneBy:'Ben'}],[{id:'a',text:'Call',done:false,rem:{at:5,text:'Call back'}}])[0];
+      const m2=mergeById([{id:'a',rem:{at:5}}],[{id:'a',rem:{at:5,ack:1}}],[{id:'a',rem:{at:5,snz:2}}])[0];const m3=mergeById([{id:'a',rem:{at:5,fired:false}}],[{id:'a',rem:{at:5,fired:true}}],[{id:'a',rem:{at:9,fired:false}}])[0];
+      return{m1,m2,m3,base:String(saveNow).includes('never send a whole checklist without its merge base')}})())`));
+    check('a reminder set here while another screen ticked the item: both kept, and the item stays open so the alarm rings', r.m1.rem && r.m1.rem.text === 'Call back' && r.m1.doneBy === 'Ben' && r.m1.done === false, JSON.stringify(r));
+    check('an alarm acknowledged on one screen and snoozed on another: both kept; a new reminder is kept whole', JSON.stringify(r.m2.rem) === '{"at":5,"ack":1,"snz":2}' && JSON.stringify(r.m3.rem) === '{"at":9,"fired":false}', JSON.stringify(r));
+    check('a checklist is never saved without its merge base (it could wipe another screen\'s items and alarms)', r.base);
+  }
+  // ---------- Dec 3: delete case (coordinators, managers, the developer) ----------
+  {
+    const r = J(A.run(`JSON.stringify((()=>{const me=ME,db=DBON,q=dbq,keep=CASES.slice();const c=mkCase('DL-1','Dl Ana',{});CASES.push(c);const dels=[];DBON=true;dbq={doc:k=>({delete:()=>{dels.push(k);return Promise.resolve()},set:()=>Promise.resolve(),update:()=>Promise.resolve(),get:()=>Promise.resolve({exists:false}),onSnapshot(){}}),collection:()=>q.collection()};
+      ME={role:'agent',name:'Dl Ana',coord:false};openId='DL-1';renderCase();const agentBtn=String(document.getElementById('case-body').innerHTML).includes('Delete case');deleteCaseAct('DL-1');const stillAfterAgent=!!getCase('DL-1');
+      ME={role:'agent',name:'Dl Co',coord:true};renderCase();const coBtn=String(document.getElementById('case-body').innerHTML).includes('🗑 Delete case');const b={dataset:{},textContent:'',isConnected:true};deleteCaseAct('DL-1',b);const afterOne=!!getCase('DL-1');deleteCaseAct('DL-1',b);const gone=!getCase('DL-1');
+      ME={role:'manager',name:'Jeff Bote'};const c2=mkCase('DL-2','Dl Ana',{});CASES.push(c2);openId='DL-2';renderCase();const mgrBtn=String(document.getElementById('case-body').innerHTML).includes('🗑 Delete case');deleteCaseAct('DL-2');const gone2=!getCase('DL-2');
+      openId=null;CASES.length=0;keep.forEach(x=>CASES.push(x));ME=me;DBON=db;dbq=q;return{agentBtn,stillAfterAgent,coBtn,afterOne,gone,mgrBtn,gone2,del:DELETED.has('DL-1')}})())`));
+    await sleep(300);
+    check('agents do not see "Delete case" and cannot delete', !r.agentBtn && r.stillAfterAgent, JSON.stringify(r));
+    check('coordinators, managers and the developer see it; it asks for a second click, then the case is gone', r.coBtn && r.afterOne && r.gone && r.mgrBtn && r.gone2 && r.del, JSON.stringify(r));
+  }
+  // ---------- Dec 3: "Awaiting Closure Confirmation" status and tile ----------
+  {
+    const r = J(A.run(`JSON.stringify((()=>{const keep=CASES.slice();CASES.length=0;const a=mkCase('AW-1','Aw Ana',{}),b=mkCase('AW-2','Aw Ana',{}),c=mkCase('AW-3','Aw Ana',{});b.cstatus=AWC;c.closed=true;[a,b,c].forEach(x=>CASES.push(x));
+      DUEF=false;MWF=false;document.getElementById('q').value='';document.getElementById('mine').checked=false;FO='all';
+      const ids=()=>{RID++;render0();return [...String(document.getElementById('rows').innerHTML).matchAll(/AW-\\d/g)].map(m=>m[0]).filter((x,i,arr)=>arr.indexOf(x)===i).sort()};
+      setDash('active');const act=ids(),tiles=String(document.getElementById('stats').innerHTML);setDash('awaitc');const aw=ids();b.cstatus='Scheduled';const aw2=ids();setDash('active');const act2=ids();
+      CASES.length=0;keep.forEach(x=>CASES.push(x));setDash('active');return{act,aw,aw2,act2,tile:/Awaiting Closure Confirmation/.test(tiles),st:stOf(b).includes(AWC)}})())`));
+    check('a case with status "Awaiting Closure Confirmation" leaves Active Cases and shows under its own tile', JSON.stringify(r.act) === '["AW-1"]' && JSON.stringify(r.aw) === '["AW-2"]' && r.tile && r.st, JSON.stringify(r));
+    check('... changing the status puts it back under Active Cases', JSON.stringify(r.aw2) === '[]' && JSON.stringify(r.act2) === '["AW-1","AW-2"]', JSON.stringify(r));
+  }
+  // ---------- Dec 3 (23:39): maintenance windows are Eastern again (the time-zone list was taken out) ----------
+  {
+    const r = J(A.run(`JSON.stringify((()=>{const keep=CASES.slice(),c=mkCase('TZ-1','Tz Ana',{});c.mw=null;CASES.push(c);openId='TZ-1';renderCase();const sel=/id="mw-z"|Time zone/.test(String(document.getElementById('case-body').innerHTML));const est=/Start <span[^>]*>EST<\\/span>/.test(String(document.getElementById('case-body').innerHTML));
+      document.getElementById('mw-s').value='2026-12-10T09:00';document.getElementById('mw-e').value='2026-12-10T11:00';mwSave('TZ-1');
+      const w=Object.assign({},c.mw),real=Date.UTC(2026,11,10,14,0);const txt=mwTxt(w);const st=mwStart(c);openId=null;CASES.length=0;keep.forEach(x=>CASES.push(x));return{sel,est,s:w.s,real,z:w.z,txt,st,zones:typeof MW_ZONES}})())`));
+    check('maintenance window: no time-zone list; the form is in EST and 09:00 is saved as 09:00 Eastern (14:00 UTC); alarms use that moment', !r.sel && r.est && r.s === r.real && r.st === r.real && r.z === undefined && /EST/.test(r.txt) && r.zones === 'undefined', JSON.stringify(r));
+  }
+
   // ---------- Dec 2 (white screen): one case with a maintenance window date that cannot be shown no longer stops the page ----------
   {
     A.run(`(()=>{window.__bdC=CASES.slice();CASES.length=0;const a=(STAFF.find(p=>!isMgr(p))||{name:'X'}).name,n=Date.now();

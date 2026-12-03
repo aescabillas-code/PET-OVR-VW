@@ -32,10 +32,17 @@ class OldPages(unittest.TestCase):
         b.handle({"cid": "b", "tick": 1, "b": "old999", "reqs": [{"id": "r1", "op": "put", "a": {"c": "cases", "id": "X1", "data": {"owner": "Ana"}}}]})
         self.assertEqual((s.get("cases", "X1") or {}).get("owner"), "Ana")
 
-    def test_page_address_carries_the_version(self):
-        src = open(os.path.join(os.path.dirname(__file__), "..", "streamlit_app.py"), encoding="utf-8").read()
-        self.assertIn('components.declare_component("pet_station_" + (fe_build or "x")[:10], path=fe_dir)', src)
+    def test_frame_name_is_fixed_so_open_pages_never_reload_by_themselves(self):
+        # Dec 4: a version in the frame's name changed its address at every update / reboot, and every open page reloaded
+        # (white screen) while people worked. The name is fixed again; an outdated browser copy is replaced by the page itself
+        # right after opening, before anyone uses it (web/shim.js freshCopy).
+        here = os.path.dirname(__file__)
+        src = open(os.path.join(here, "..", "streamlit_app.py"), encoding="utf-8").read()
+        self.assertIn('components.declare_component("pet_station", path=fe_dir)', src)
+        self.assertNotIn('declare_component("pet_station_" +', src)
         self.assertIn('key="pet_station"', src)
+        shim = open(os.path.join(here, "..", "web", "shim.js"), encoding="utf-8").read()
+        self.assertIn("if (TOUCHED || !(window.performance && performance.now() < 30000)) return false;", shim)
 
 
 if __name__ == "__main__":

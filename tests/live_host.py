@@ -2,8 +2,12 @@
 import json, os, sys, time, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT = sys.argv[1]; sys.path.insert(0, ROOT)
+# Dec 3: MONGO=1 runs the real MongoStore (production's code paths) over tests/fake_mongo.py, with a network-like delay
+MONGO = os.environ.get("MONGO", "0") == "1"
+if MONGO:
+    sys.path.insert(0, os.path.join(ROOT, "tests")); import fake_mongo; fake_mongo.install()
 import streamlit_app as app
-store = app.MemStore(); bridge = app.Bridge(store); prev, last = {}, {}
+store = app.MongoStore("mongodb://fake", "pet") if MONGO else app.MemStore(); bridge = app.Bridge(store); prev, last = {}, {}
 # Dec 2: the one-time equal distribution of the active cases counts as already done on a test server (it would otherwise move
 # the test cases between agents at an unpredictable moment); tests/live_ownership_cover.js starts it over on purpose.
 store.put("config", "own2", {"done": True, "round": 99, "at": 1, "by": "live_host"})
@@ -17,7 +21,7 @@ if LIGHT:
         _cv["n"] += 1
         return None if _cv["n"] < 3 else store.versions()
     store.cached_versions = _cached_versions
-EARLY = os.environ.get("PET_EARLY", "1") != "0"; NOBOOT = os.environ.get("NOBOOT", "0") == "1"; DELAY = float(os.environ.get("DELAY", "0.05")); L = threading.Lock()
+EARLY = os.environ.get("PET_EARLY", "1") != "0"; NOBOOT = os.environ.get("NOBOOT", "0") == "1"; DELAY = float(os.environ.get("DELAY", "0.05")); L = threading.Lock(); SL = {}
 # STATS=<file>: count the requests each page sends (op + collection), written to the file every 5 s (speed checks)
 if os.environ.get("STATS"):
     _tally = {}; _oh = bridge.handle
@@ -34,6 +38,18 @@ if os.environ.get("STATS"):
             try: open(os.environ["STATS"], "w").write(json.dumps(_tally, sort_keys=True))
             except Exception: pass
     threading.Thread(target=_dump, daemon=True).start()
+# TIMING=1: print the server time of each message and answer that takes over 0.3 s (speed checks)
+if os.environ.get("TIMING"):
+    _oh2, _or2 = bridge.handle, bridge.reply
+    def _th(msg):
+        t = time.time(); r = _oh2(msg); d = time.time() - t
+        if d > 0.3: print("handle %.2fs reqs=%s" % (d, [str(x.get('op'))+':'+str((x.get('a') or {}).get('c')) for x in (msg or {}).get('reqs') or []]), flush=True)
+        return r
+    def _tr(msg, light=False):
+        t = time.time(); r = _or2(msg, light=light); d = time.time() - t
+        if d > 0.3: print("reply %.2fs keys=%s" % (d, sorted((r or {}).keys())), flush=True)
+        return r
+    bridge.handle, bridge.reply = _th, _tr
 FE = app.build_frontend()
 PAGE = open(os.path.join(FE, "index.html"), encoding="utf-8").read()
 HOST = """<!doctype html><html><body style="margin:0"><iframe id="f" src="/app" style="border:0;width:100vw;height:100vh"></iframe><script>
@@ -59,7 +75,7 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         m = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); sid, value = m["sid"], m.get("value")
         time.sleep(DELAY)
-        with L:
+        with (SL.setdefault(sid, threading.Lock()) if MONGO else L):   # MONGO=1: sessions run at the same time, like Streamlit
             if self.path == "/pre":
                 pv = prev.get(sid)
                 if EARLY and isinstance(value, dict) and not (pv is not None and value.get("tick") == pv.get("tick") and value.get("cid") == pv.get("cid")):

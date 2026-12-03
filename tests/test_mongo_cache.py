@@ -42,7 +42,11 @@ class Coll:
         hit()
         v = self.d.get(q["_id"])
         if v is None:
-            return types.SimpleNamespace(matched_count=0)
+            if not upsert:
+                return types.SimpleNamespace(matched_count=0)
+            v = self.d[q["_id"]] = {"_id": q["_id"]}
+        for k, x in (u.get("$max") or {}).items():
+            v[k] = max(v.get(k, x), x)
         v.update(u.get("$set", {}))
         return types.SimpleNamespace(matched_count=1)
 
