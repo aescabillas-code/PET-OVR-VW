@@ -2590,7 +2590,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('... a log-in on record keeps its own time/status', r.present === 'Late' || r.present === 'On time', JSON.stringify(r));
     check('an agent with no log-in recorded who updated cases during the shift is Present (case activity), not Absent', r.worked === 'Present (case activity)' && r.act && r.notWorked === 'Absent', JSON.stringify(r));
     check('a manager can mark a shift present and undo it (Attendance details)', r.marked === 'Present (corrected)' && r.undone === 'Absent', JSON.stringify(r));
-    check('the end-of-shift check does not mark someone Absent who worked cases during the shift or was corrected', A.run("String(attEosCheck+'').includes('if(!workReady()||workAt(p.name,sh.st,sh.en,true))return')"));
+    check('the end-of-shift check does not mark someone Absent who worked cases during the shift or was corrected', A.run("String(attEosCheck+'').includes('if(!workReady())return;const wk=workAt(p.name,sh.st,sh.en,true)')"));
   }
   // ---------- Dec 2 (13:10): a "no shift" record saved by the 04:30 version no longer blocks the day's real log-in ----------
   {
@@ -2650,6 +2650,25 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
       CASES.length=0;keep.forEach(x=>CASES.push(x));ME=me;SIM_USER=su;RID++;return{all,mine,tmp,badge:html.includes('🛟 Tq Coord')}})())`));
     check('"My Cases" also lists the cases temporarily reassigned to me (approved or waiting for my approval)', JSON.stringify(r.mine) === '["TQ-1","TQ-2","TQ-3"]', JSON.stringify(r));
     check('"🛟 Temporarily mine" lists only those, with the temporary badge in the list', JSON.stringify(r.tmp) === '["TQ-1","TQ-2"]' && r.badge && r.all.length === 5, JSON.stringify(r));
+  }
+  // ---------- Dec 3: managers / the developer add a log-in time for someone tagged Absent because of a system error ----------
+  {
+    const r = J(A.run(`JSON.stringify((()=>{const T=m=>{m=((m%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')},nm=minOf(simNow());
+      const sv=STAFF,me=ME,db=DBON,q=dbq;STAFF=STAFF.concat([{name:'Ai Absent',role:'Support',start:T(nm-90),end:T(nm+300),days:[1,1,1,1,1,1,1]},{name:'Ai Has',role:'Support',start:T(nm-90),end:T(nm+300),days:[1,1,1,1,1,1,1]}]);STAFF.forEach(p=>{if(!p.sch)p.sch=mkSch(p)});ensureMgrs(STAFF);
+      const pa=pers('Ai Absent'),sh=shiftAt(pa,Date.now(),0),id=attId('Ai Absent',sh.k),ph=pers('Ai Has'),shh=shiftAt(ph,Date.now(),0),idh=attId('Ai Has',shh.k);delete ATT[id];ATT[idh]={n:'Ai Has',d:shh.k,in:shh.st+5*60000,st:shh.st,en:shh.en,ts:Date.now()};
+      const saved={},sets=[];DBON=true;dbq={doc:k=>({get:()=>Promise.resolve(saved[k]?{exists:true,data:()=>saved[k]}:{exists:false}),set:d=>{sets.push([k,d]);saved[k]=d;return Promise.resolve()},onSnapshot(){}}),collection:()=>q.collection()};
+      const before=isAbsentNow(pa,Date.now());
+      ME={role:'agent',name:'Ai Has'};attInForm('Ai Absent',sh.k,sh.st);const agentNoForm=String(attInForm).includes("if(ME.role!=='manager'){note('Manager access required');return}")&&String(attSaveIn).includes("if(ME.role!=='manager'){note('Manager access required');return}");
+      ME={role:'manager',name:'Jeff Bote'};attInForm('Ai Absent',sh.k,sh.st);const form=!!document.getElementById('ain-t');const hh=String(new Date(wall(sh.st+20*60000)).getHours()).padStart(2,'0'),mm=String(new Date(wall(sh.st+20*60000)).getMinutes()).padStart(2,'0');document.getElementById('ain-t').value=hh+':'+mm;attSaveIn('Ai Absent',sh.k,sh.st);
+      const after=isAbsentNow(pa,Date.now()),loc=ATT[id];
+      attInForm('Ai Has',shh.k,shh.st);document.getElementById('ain-t').value=hh+':'+mm;const n0=sets.length;attSaveIn('Ai Has',shh.k,shh.st);const keptOther=ATT[idh].in===shh.st+5*60000&&sets.length===n0;
+      window.__ain={id,sets,restore:()=>{delete ATT[id];delete ATT[idh];STAFF=sv;ME=me;DBON=db;dbq=q}};return{before,agentNoForm,form,after,late:loc&&loc.late,src:loc&&loc.src,by:loc&&loc.by,keptOther}})())`));
+    await sleep(100);
+    const r2 = J(A.run(`JSON.stringify((()=>{const x=__ain,s=x.sets.find(z=>z[0]==='att/'+x.id);const o={saved:!!s,inSaved:s&&!!s[1].in,src:s&&s[1].src};x.restore();return o})())`));
+    check('Agent Status / Attendance: a manager (or the developer) can add the log-in time of someone tagged Absent; they are no longer Absent', r.before === true && r.form && r.after === false && r.late === 20, JSON.stringify(r));
+    check('... it is saved in the database like a normal log-in, with who added it', r2.saved && r2.inSaved && r2.src === 'manual' && r.by === 'Jeff Bote', JSON.stringify([r, r2]));
+    check('... an existing log-in is never overwritten; agents cannot open it', r.keptOther && r.agentNoForm, JSON.stringify(r));
+    check('the end-of-shift check saves the first case update as the log-in when none was saved (so the database has it)', A.run("String(attEosCheck+'').includes(\"src:'activity'\")"));
   }
   // ---------- Dec 2 (white screen): one case with a maintenance window date that cannot be shown no longer stops the page ----------
   {
