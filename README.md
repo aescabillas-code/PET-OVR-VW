@@ -1932,3 +1932,23 @@ Two things added today made the screen that runs the end-of-shift check do far m
   approved; amber: pending).
 * Nothing else changed: the owner stays the case owner, and saving and realtime updates are as before.
 * Tests: `tests/feature_checks.js`.
+
+## Add a log-in time for someone tagged Absent by a system error; every log-in saved (Dec 3, 08:00)
+
+* **"＋ Log-in" / "＋ Add log-in time"** (managers, including the Developer):
+  * Shown next to an Absent agent in Agent Status, and on Absent rows (or rows without a log-in) in Reports → Performance →
+    Attendance details.
+  * A small window asks for the log-in time and saves it in the database (`att/<name>_<date>`) like a normal log-in:
+    On time or Late from that time, shown on every screen straight away.
+  * The record carries who added it and why (`src:'manual'`, `by`, `at`, `why`). The attendance list marks it "log-in added
+    by …".
+  * The person is no longer Absent on the schedule, Agent Status, attendance rates or Excel files.
+  * A saved log-in is never overwritten: if one already exists, it is kept and shown. Agents cannot use it.
+* **Every log-in saved, so the problem does not come back.** Besides the agent's own screen and the sign-in notes, the
+  end-of-shift check now saves the first case update during the shift as the log-in (`src:'activity'`) when no log-in was
+  saved. Before, it only stopped the Absent mark, so the database had nothing. Combined with the Dec 2 / Dec 3 fixes
+  (coordinators, team accounts, leftover records, versioned page address), every way of signing in is recorded.
+* **Reminders.** New test `tests/live_rem_instant.js` (normal and `LIGHT=1`). A reminder shows beside its checklist item
+  in the case window at once and never disappears while it saves (checked every 0.1 s for 6 s). The other screen gets it,
+  both screens keep each other's changes, and it stays after a refresh. No change was needed in that code.
+* Nothing else changed. Realtime updates and saving are as before, and all tests pass.
