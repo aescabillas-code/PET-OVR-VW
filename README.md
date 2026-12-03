@@ -1952,3 +1952,109 @@ Two things added today made the screen that runs the end-of-shift check do far m
   in the case window at once and never disappears while it saves (checked every 0.1 s for 6 s). The other screen gets it,
   both screens keep each other's changes, and it stays after a refresh. No change was needed in that code.
 * Nothing else changed. Realtime updates and saving are as before, and all tests pass.
+
+## Update — Dec 3, 2026 (late): saving fix, Delete case, Awaiting Closure Confirmation, maintenance-window time zone
+
+**Saving / alarms not kept (priority fix).** The server ran every save while holding one global lock, so each screen
+waited for every other screen's database writes (with Atlas-like latency, a message with a few changes took 2.5–4 s and
+another screen needed ~7.5 s to see them; saves queued behind that were sometimes overtaken and lost). Now:
+- database work runs outside the lock; saves to different documents run in parallel (MongoDB only);
+- one lock per document guards the server-side merge, so two screens saving the same case never overwrite each other;
+- change counters live in memory and are written to MongoDB in the background (`$max`, never moves back);
+- checklist items are merged field by field on both server and browser — a reminder/alarm set on one screen while
+  another ticks the same item keeps both changes, and a newly set reminder keeps the item open;
+- the browser always sends its merge base, even right after opening a case.
+Measured with the MongoDB-like test mode: a message now takes ~0.37 s and every screen has the change in ~1.1 s.
+
+**Delete case** — coordinators, managers and the developer get "🗑 Delete case" in the case window (click twice to
+confirm). The case disappears on every screen and does not come back on refresh; the deletion is written to History.
+
+**Awaiting Closure Confirmation** — new case status and a new purple tile. Cases with that status leave "Active" and are
+listed under the new tile; changing the status to anything else puts the case back under Active (unless it is closed).
+
+**Maintenance-window time zone** — every maintenance-window form has a time-zone dropdown (default Eastern). The window is
+saved as the real moment plus its zone; notices, warnings and alarms fire at the right moment and times are shown in the
+window's zone.
+
+**Clean-up** — removed unused Eastern-only helpers (`fmtET`, `xdtET`, `COVER_MW`) and an outdated hand-over note.
+
+**Tests** — `tests/fake_mongo.py` (thread-safe fake MongoDB with latency), `tests/test_save_merge.py`,
+`tests/live_dec3.js`; `tests/live_host.py` gains `MONGO=1` (real MongoStore code over the fake) and `TIMING=1`.
+
+## Update — Dec 3, 2026 (23:39): maintenance windows back to EST; Delete case removes the case from the database
+
+**Maintenance-window time zone reverted.** The time-zone dropdown is gone; maintenance windows are typed and shown in EST
+(Eastern) exactly as before, and notices / warnings / alarms use that Eastern time (`fmtET`, `xdtET`, `COVER_MW` are back).
+The *Maintenance-window time zone* part of the previous section no longer applies. Everything else from that update stays
+(saving / reminders / alarms fix, Delete case, Awaiting Closure Confirmation).
+
+**Delete case now removes the case from the database.** The server deletes the case document, its case history and the
+notices/mentions about it; one "Case deleted" history record is kept as the audit trail. The deletion is remembered
+(`config/deleted_cases`, 30 days), so a screen that still had the case open, or an offline save waiting to be sent, can
+never write the old case back. A case added again later with the same number is saved normally. On the screen that
+deletes, the delete waits for any save of that case still on its way, and the two-click confirmation is no longer reset
+by realtime refreshes.
+
+**Tests** — `tests/test_delete_case.py`; `tests/live_dec3.js` now checks the database after a delete and the EST form.
+
+## Update — Dec 4, 2026 (00:45): temporarily reassigned cases keep moving until the alarm is dealt with
+
+**New rule.** When a case is temporarily with a coordinator (owner off) and its alarm / alert has not been acknowledged and
+updated, the case moves at that coordinator's end of shift to the next coordinator on duty, and keeps moving at each end of
+shift until the alarm is acknowledged with documentation **and** the next alarm is set (or the owner is on duty again, or
+the case is closed). "Not dealt with" means: an alarm whose ETA passed and was not completed/acknowledged, a maintenance
+window start not acknowledged, or — once the alarm the cover was for has passed — no next alarm set (a case Awaiting Closure
+Confirmation needs no next alarm). Each move asks the new coordinator for approval (same notice as before) and is written to
+the case history as "Temporary ownership moved" with the reason; reports count it like the other cover records. An owner on
+PTO / OFF with an alarm already overdue and no cover yet is also given to the coordinator on duty.
+
+**Alarms reach the coordinator holding the case.** The coordinator on duty used to get only the informational "monitoring"
+alert for a case they were covering; now they get the real alarm (acknowledge & document), also while the cover is still
+waiting for approval, and the coordinator a case moves to gets its open alarm again (once).
+
+The rule is checked every 20 s by the one screen that does the automatic ownership work. Saving and realtime updates are
+unchanged (an acknowledgement + next alarm reached the other screen in 0.5–1 s in the MongoDB-like test).
+
+**Tests** — new block in `tests/feature_checks.js`; `tests/live_cover_rotate.js` (two screens, also with `MONGO=1`).
+
+## Update — Dec 4, 2026 (01:18): scroll bars, December 1 correction removed, "＋ Log-in" saves on the first try
+
+**Scrolling.** The "Add a new case" window could not scroll: a rounded-corner style rule also set `overflow:hidden` on it,
+so the bottom of the form was out of reach on smaller screens. It scrolls again. The page, the cases table and that window
+now have visible scroll bars (the "thin" ones were hard to see, and hidden on a Mac). No layout change.
+
+**December 1 attendance correction removed.** The built-in rule (everyone present on Dec 1 except one name) and whole-day
+corrections are gone; an older whole-day correction saved in `config/attfix` is ignored. A missed log-in is fixed with
+"＋ Log-in". Per-shift "Mark present / Undo" by a manager is unchanged.
+
+**"＋ Log-in" saving.** Causes found: (1) the save first read the record and only then wrote it — a slow or failed read
+stopped the save; (2) any attendance update arriving while it was being saved put the old "Absent" record back on screen,
+so it looked unsaved; (3) the screens that write attendance (sign-in, end-of-shift check, case activity) each read and then
+wrote, so an "Absent" record could be written over a log-in saved a moment earlier. Now the log-in is written straight
+away (retried until it gets through, also after a reload), stays on screen while on its way, and the server decides every
+attendance write one at a time per record: a saved log-in is never replaced by an Absent record or a later time.
+
+**Tests** — `tests/test_att_put.py`, `tests/live_att_save.js` (also with `MONGO=1`), feature checks updated.
+
+## Update — Dec 4, 2026 (02:52): no more sudden white screen / reload while working; alarms never lost on a reload
+
+**Cause of the sudden reloads.** The Dec 3 update put the page version into the app frame's name (`pet_station_<version>`).
+A new name changes the frame's address, so after every update or reboot each open page reloaded by itself (white screen),
+even while someone was typing — the automatic reload removed on Nov 25 had come back through another door. The frame's
+name is fixed again (`pet_station`): an open page keeps running and shows the red "please refresh" bar. What the Dec 3
+change was for (a refresh showing an older copy kept by the browser) is kept another way: a page that has just opened and
+finds it is an older copy loads the new one by itself, once, within its first 30 seconds and only before anyone has
+clicked or typed — never while it is being used.
+
+**Alarms / changes lost on a reload.** Saves of one case go out one after another. If the page went away (reload, frame
+rebuilt, app restarted, tab closed) while one was still on its way, the saves waiting behind it — e.g. an alarm set right
+after another change — never reached the outbox kept in the browser and were lost (the "Reminder set" history line arrived,
+the alarm did not). Now they are all handed to the outbox when the page goes away, and are sent in order (at once, or
+after the reload). Setting / removing / completing an alarm and adding a checklist item are also saved at once instead of
+after the usual 0.25 s pause.
+
+**If a reload still happens** (e.g. Streamlit Cloud restarting the app), the case that was open and the alarm form with
+what was typed in it open again (same person, within 10 minutes), next to the Add Case form that was already kept.
+
+**Tests** — `tests/live_reload_keep.js` (slow database: change on its way + alarm + immediate reload; reopen; outdated
+copy; page in use never reloads); feature checks; `tests/test_old_pages.py` updated.

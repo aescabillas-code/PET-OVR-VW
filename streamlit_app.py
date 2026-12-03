@@ -17,6 +17,7 @@ If MongoDB drops out the app keeps running and reconnects by itself; the browser
 Only a configuration problem (wrong password, bad URI) falls back to memory only (nothing is saved).
 """
 import base64
+import concurrent.futures
 import collections
 import copy
 import gzip
@@ -424,7 +425,10 @@ class MongoStore(MemStore):
         self._reads: Dict[Any, Tuple[int, Any]] = {}
         self._snap: Optional[Tuple[Any, Any]] = None
         self.changes: Dict[str, Any] = {}        # collection -> recent (version, document id) changes made through this app
+        self._vpend: Dict[str, int] = {}          # Dec 3: counters still to be saved to MongoDB (background)
+        self._vev = threading.Event()
         self._first_ping()
+        threading.Thread(target=self._vers_saver, name="pet-mongo-counters", daemon=True).start()
         self._keepalive = threading.Thread(target=self._keepalive_loop, name="pet-mongo-keepalive", daemon=True)
         self._keepalive.start()
 
@@ -534,12 +538,40 @@ class MongoStore(MemStore):
     def version(self, c: str) -> int:
         return int(self.versions().get(c, 0))
 
+    def _vers_saver(self) -> None:
+        """Dec 3: saves the change counters moved in memory ($max: a counter in MongoDB never goes backwards)."""
+        while True:
+            self._vev.wait(5.0)
+            self._vev.clear()
+            with self.lock:
+                todo, self._vpend = dict(self._vpend), {}
+            for c, v in todo.items():
+                try:
+                    self._run(lambda c=c, v=v: self.meta.update_one({"_id": c}, {"$max": {"v": v}}, upsert=True))
+                except Exception:  # noqa: BLE001  kept for the next round
+                    with self.lock:
+                        self._vpend[c] = max(v, self._vpend.get(c, 0))
+            time.sleep(0.2)
+
     def cached_versions(self) -> Optional[Dict[str, int]]:
         """The change counters already in memory (Dec 2: never waits for the database); None before the first read."""
         with self.lock:
             return dict(self._vers) if self._vers is not None else None
 
     def _bump(self, c: str, i: Optional[str] = None) -> None:
+        # Dec 3 (speed): the change counter moves in memory at once and is saved to MongoDB in the background (it used to be
+        # one more database round trip for every single save, while every other screen waited — see Bridge.handle).
+        with self.lock:
+            if self._vers is not None:
+                nv = self._vers.get(c, 0) + 1
+                self._vers[c] = nv
+                self._log_change(c, nv, i)
+                for k in [k for k in self._reads if k[1] == c]:
+                    self._reads.pop(k, None)
+                self._snap = None
+                self._vpend[c] = nv
+                self._vev.set()
+                return
         from pymongo import ReturnDocument
 
         r = self._run(lambda: self.meta.find_one_and_update({"_id": c}, {"$inc": {"v": 1}}, upsert=True,
@@ -773,7 +805,21 @@ def _bridge_db(store: Any) -> Any:   # IM•LOGIC bridge: the thread lives in PE
     return db
 
 
-_MERGE_LOCK = threading.Lock()
+_PENDING = {"pending": True}          # Dec 3: a request being run right now (never sent to the browser)
+_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=8, thread_name_prefix="pet-save")
+_MERGE_LOCK = threading.Lock()          # guards _DOC_LOCKS
+_DOC_LOCKS: Dict[Any, Any] = {}
+
+
+def _doc_lock(c: str, i: str) -> Any:
+    """Dec 3: one lock per document for the checklist merge (it was one lock for every document: all screens waited)."""
+    with _MERGE_LOCK:
+        lk = _DOC_LOCKS.get((c, i))
+        if lk is None:
+            if len(_DOC_LOCKS) > 5000:
+                _DOC_LOCKS.clear()
+            lk = _DOC_LOCKS[(c, i)] = threading.Lock()
+        return lk
 
 
 def _hstr(t: str) -> str:
@@ -800,6 +846,29 @@ def _with_ids(items: List[Any]) -> List[Any]:
     return items
 
 
+def merge_item(b: Dict[str, Any], s: Dict[str, Any], l: Dict[str, Any]) -> Dict[str, Any]:
+    """Dec 3: one checklist item changed on two screens at once (e.g. a reminder set here while another screen ticked it or
+    acknowledged its alarm): each field takes the side that changed it, so neither change is lost. A reminder replaced by a
+    new one on this screen is kept whole (the other screen's flags belonged to the old reminder); otherwise its fields are
+    merged the same way."""
+    out: Dict[str, Any] = {}
+    for f in list(dict.fromkeys(list(s.keys()) + list(l.keys()) + list(b.keys()))):
+        bv, sv, lv = b.get(f), s.get(f), l.get(f)
+        if lv == bv:
+            v = sv
+        elif sv == bv:
+            v = lv
+        elif f == "rem" and isinstance(bv, dict) and isinstance(sv, dict) and isinstance(lv, dict) and bv.get("at") == sv.get("at") == lv.get("at"):
+            v = merge_item(bv, sv, lv)
+        else:
+            v = lv
+        if v is not None or f in s or f in l:
+            out[f] = v
+    if "rem" in l and l.get("rem") != b.get("rem") and isinstance(l.get("rem"), dict) and not l.get("done"):
+        out["done"] = l.get("done", False)      # a reminder set here keeps the item open (as setting one does), so it rings
+    return out
+
+
 def merge_by_id(base: List[Any], srv: List[Any], loc: List[Any]) -> List[Any]:
     """Three-way merge of a list of {id: ...} entries: changes made on this screen (loc vs base) applied to the saved copy (srv)."""
     key = lambda x: x.get("id") if isinstance(x, dict) else None  # noqa: E731
@@ -813,7 +882,12 @@ def merge_by_id(base: List[Any], srv: List[Any], loc: List[Any]) -> List[Any]:
             out.append(x)
             continue
         if k in L:
-            out.append(x if (k in B and L[k] == B[k]) else L[k])
+            if k in B and L[k] == B[k]:
+                out.append(x)
+            elif k in B and x != B[k] and isinstance(x, dict) and isinstance(L[k], dict) and isinstance(B[k], dict):
+                out.append(merge_item(B[k], x, L[k]))   # Dec 3: both screens changed this item: keep both changes
+            else:
+                out.append(L[k])
         elif k not in B:
             out.append(x)                       # added on another screen
     for x in loc:
@@ -823,6 +897,81 @@ def merge_by_id(base: List[Any], srv: List[Any], loc: List[Any]) -> List[Any]:
         if k not in B or x != B[k]:
             out.append(x)                       # added here
     return out
+
+
+# Dec 3 (23:39): deleting a case removes it from the database for good: the case document, its case history and the
+# notices/mentions about it (one "Case deleted" history record is kept as the audit trail). The deletion time is remembered
+# (config/deleted_cases), so a stale screen or a queued offline save of the old case can never put it back; a case created
+# again later with the same number (a newer "ts") is saved normally.
+_DEL_LOCK = threading.Lock()
+DEL_KEEP_MS = 30 * 86400000
+
+
+def _deleted_cases(store: Any) -> Dict[str, int]:
+    with _DEL_LOCK:
+        d = getattr(store, "_del_cases", None)
+        if d is None:
+            try:
+                doc = store.get("config", "deleted_cases") or {}
+            except Exception:  # noqa: BLE001  database down: nothing known yet, try again next time
+                return {}
+            ids = doc.get("ids") if isinstance(doc.get("ids"), dict) else {}
+            d = {str(k): int(v) for k, v in ids.items() if isinstance(v, (int, float))}
+            store._del_cases = d
+        return d
+
+
+def case_is_deleted(store: Any, i: str, data: Any) -> bool:
+    t = _deleted_cases(store).get(i)
+    if not t:
+        return False
+    ts = data.get("ts") if isinstance(data, dict) else None
+    return not (isinstance(ts, (int, float)) and ts > t)
+
+
+def delete_case(store: Any, i: str) -> Dict[str, int]:
+    now = now_ms()
+    with _doc_lock("cases", i):
+        dels = _deleted_cases(store)
+        with _DEL_LOCK:
+            dels[i] = now
+            for k in [k for k, v in dels.items() if now - v > DEL_KEEP_MS]:
+                dels.pop(k, None)
+            snap = dict(dels)
+        store.put("config", "deleted_cases", {"ids": snap, "ts": now})
+        store.delete("cases", i)
+    n_act = n_men = 0
+    for _ in range(5):                              # big histories: list / delete in chunks
+        rows = [r for r in store.list("act", None, False, 5000, [("case", "==", i)]) if (r[1] or {}).get("action") != "Case deleted"]
+        if not rows:
+            break
+        for aid, _d in rows:
+            store.delete("act", aid)
+            n_act += 1
+    for coll in ("mentions",):
+        for mid, _d in store.list(coll, None, False, 5000, [("caseId", "==", i)]):
+            store.delete(coll, mid)
+            n_men += 1
+    return {"history": n_act, "notices": n_men}
+
+
+# Dec 4: attendance records ("att") are written by several screens, each after reading the record first (agent sign-in,
+# end-of-shift check, case activity, a manager's "+ Log-in"); two of them at the same moment could overwrite each other
+# (e.g. an "Absent" record written over a log-in saved a second earlier). The server now decides, one write at a time per
+# record: a saved log-in is never replaced by a record without one (Absent) nor by a later log-in time; an earlier log-in,
+# or any record over a stale "no shift" one (ns), is written. The answer says when the saved record was kept.
+def _att_real(d: Any) -> bool:
+    return isinstance(d, dict) and isinstance(d.get("in"), (int, float)) and d.get("in", 0) > 0 and not d.get("ns")
+
+
+def att_put(store: Any, i: str, body: Dict[str, Any]) -> Dict[str, Any]:
+    with _doc_lock("att", i):
+        cur = store.get("att", i)
+        if _att_real(cur) and not (_att_real(body) and body["in"] < cur["in"]):
+            return {"id": i, "version": store.version("att"), "kept": True,
+                    "data": {k: v for k, v in cur.items() if k != "_updated"}}
+        store.put("att", i, body)
+        return {"id": i, "version": store.version("att")}
 
 
 def execute(store: MemStore, op: str, a: Dict[str, Any]) -> Any:
@@ -860,7 +1009,12 @@ def execute(store: MemStore, op: str, a: Dict[str, Any]) -> Any:
         return {"version": v, "count": len(items), "items": items}
     if op == "put":
         c, i = _coll(a.get("c")), _id(a.get("id"))
-        store.put(c, i, _body(a.get("data")))
+        body = _body(a.get("data"))
+        if c == "cases" and case_is_deleted(store, i, body):
+            return {"id": i, "version": store.version(c), "deleted": True}   # a deleted case is never written back
+        if c == "att":
+            return att_put(store, i, body)
+        store.put(c, i, body)
         return {"id": i, "version": store.version(c)}
     if op == "patch":
         c, i = _coll(a.get("c")), _id(a.get("id"))
@@ -869,7 +1023,7 @@ def execute(store: MemStore, op: str, a: Dict[str, Any]) -> Any:
         if isinstance(mb, dict) and mb:
             # Nov 25: checklist items / orders changed on a screen are merged item by item with the copy saved right now, in one
             # step, so two screens saving at the same moment can never wipe each other's items or alarms.
-            with _MERGE_LOCK:
+            with _doc_lock(c, i):
                 cur = store.get(c, i) or {}
                 for f, base in mb.items():
                     if f in data and isinstance(data[f], list) and isinstance(base, list) and isinstance(cur.get(f), list):
@@ -882,6 +1036,8 @@ def execute(store: MemStore, op: str, a: Dict[str, Any]) -> Any:
         return {"id": i, "version": store.version(c)}
     if op == "delete":
         c, i = _coll(a.get("c")), _id(a.get("id"))
+        if c == "cases":
+            return dict(delete_case(store, i), id=i)
         store.delete(c, i)
         return {"id": i}
     if op == "asset_put":
@@ -985,7 +1141,7 @@ class Bridge:
             return {**base, "synced": False, "res": {}, "boot": None}
         cid = str(msg.get("cid") or "?")
         with self.lock:
-            res = dict(self.done.get(cid, {}))
+            res = {k: x for k, x in self.done.get(cid, {}).items() if x is not _PENDING}
         return {**base, "synced": True, "res": res}
 
     def boot_vers(self) -> Dict[str, int]:
@@ -1083,6 +1239,7 @@ class Bridge:
                 pg.pop(old, None)
             for rid in msg.get("ack") or []:
                 bucket.pop(str(rid), None)
+            todo = []
             for r in msg.get("reqs") or []:
                 rid = str(r.get("id"))
                 if rid in bucket:
@@ -1091,15 +1248,60 @@ class Bridge:
                 if stale and str(r.get("op")) in ("put", "patch") and isinstance(ra, dict) and ra.get("c") == "config" and ra.get("id") == "eoslease":
                     bucket[rid] = {"err": {"code": "failed_precondition", "message": "Older version of the app: refresh the page"}}
                     continue
-                try:
-                    bucket[rid] = {"ok": execute(self.store, str(r.get("op")), ra)}
-                    self.err = None
-                except ApiError as ex:
-                    bucket[rid] = {"err": {"code": ex.code, "message": ex.message}}
-                except Exception as ex:  # noqa: BLE001  database errors: report to the browser, keep going
-                    self.err = f"{ex.__class__.__name__}: {str(ex)[:200]}"
-                    retry = isinstance(ex, DbDown) or is_transient(ex)
-                    bucket[rid] = {"err": {"code": "unavailable", "message": "Database unavailable", "retry": retry}}
+                bucket[rid] = _PENDING                 # a copy of this message sent again does not run it twice
+                todo.append((rid, str(r.get("op")), ra))
+        # Dec 3 (speed and saving): the database work runs OUTSIDE the shared lock. It used to run inside it, so every open
+        # screen waited for every other screen's saves: with MongoDB each save is a round trip over the network, and at busy
+        # times saves, alarms and log-ins were seconds late or timed out. Saves of different documents in one message also
+        # run side by side; saves of the same document keep their order.
+        out = self._run_reqs(todo)
+        with self.lock:
+            for rid, res in out:
+                if bucket.get(rid) is _PENDING:
+                    bucket[rid] = res
+
+    def _run_one(self, op: str, ra: Any) -> Dict[str, Any]:
+        try:
+            r = {"ok": execute(self.store, op, ra)}
+            self.err = None
+            return r
+        except ApiError as ex:
+            return {"err": {"code": ex.code, "message": ex.message}}
+        except Exception as ex:  # noqa: BLE001  database errors: report to the browser, keep going
+            self.err = f"{ex.__class__.__name__}: {str(ex)[:200]}"
+            retry = isinstance(ex, DbDown) or is_transient(ex)
+            return {"err": {"code": "unavailable", "message": "Database unavailable", "retry": retry}}
+
+    def _run_reqs(self, todo: List[Tuple[str, str, Any]]) -> List[Tuple[str, Dict[str, Any]]]:
+        out: List[Tuple[str, Dict[str, Any]]] = []
+        par = isinstance(self.store, MongoStore)       # in memory everything is instant: no threads needed
+        k = 0
+        while k < len(todo):
+            rid, op, ra = todo[k]
+            key = (ra.get("c"), ra.get("id")) if isinstance(ra, dict) else None
+            if not par or op not in ("put", "patch", "delete") or not key or key[1] is None:
+                out.append((rid, self._run_one(op, ra)))
+                k += 1
+                continue
+            wave, keys = [], set()                     # consecutive saves of different documents
+            while k < len(todo):
+                rid2, op2, ra2 = todo[k]
+                key2 = (ra2.get("c"), ra2.get("id")) if isinstance(ra2, dict) else None
+                if op2 not in ("put", "patch", "delete") or not key2 or key2[1] is None or key2 in keys:
+                    break
+                keys.add(key2)
+                wave.append((rid2, op2, ra2))
+                k += 1
+            if len(wave) == 1:
+                out.append((wave[0][0], self._run_one(wave[0][1], wave[0][2])))
+            else:
+                futs = [(w[0], _POOL.submit(self._run_one, w[1], w[2])) for w in wave]
+                for rid2, f in futs:
+                    try:
+                        out.append((rid2, f.result()))
+                    except Exception as ex:  # noqa: BLE001
+                        out.append((rid2, {"err": {"code": "unavailable", "message": str(ex)[:200], "retry": True}}))
+        return out
 
     def pack_boot(self, boot: Any) -> Optional[str]:
         """The data sent with a page's first answer, as gzip + base64 text. The same snapshot is packed only once."""
@@ -1167,7 +1369,7 @@ class Bridge:
             return {**base, "synced": False, "res": {}, "boot": None}
         cid = str(msg.get("cid") or "?")
         with self.lock:
-            res = dict(self.done.get(cid, {}))
+            res = {k: x for k, x in self.done.get(cid, {}).items() if x is not _PENDING}
             have = dict(self.have.get(cid) or {})
         out = {**base, "synced": True, "res": res, "tk": msg.get("tick")}   # Dec 1: the browser message this answer is for
         # Speed: a collection that changed since the browser last read it is sent right here, so the browser does not
@@ -1360,10 +1562,11 @@ def main() -> None:
         slot.error(store_err)
 
     fe_dir, fe_build = st.cache_resource(show_spinner=False)(frontend_info)()
-    # Dec 3: the page address carries the version (pet_station_<version>), so after an update a refresh always loads the new
-    # page — a browser can no longer keep showing an older copy it kept (pages then ran old code against the new server:
-    # slow opening, saves and log-ins not showing, the red "please refresh" message coming back). The value key stays.
-    component = components.declare_component("pet_station_" + (fe_build or "x")[:10], path=fe_dir)
+    # Dec 4: the frame's name is fixed again ("pet_station"). Dec 3 had put the version in it, but a new name changes the
+    # frame's address, so after every update / reboot each open page reloaded by itself (white screen) while people were
+    # working. Now an open page keeps running and shows the red "please refresh" bar (Nov 25); a page that was just opened
+    # from an older copy kept by the browser fetches the new one by itself before anyone uses it (web/shim.js).
+    component = components.declare_component("pet_station", path=fe_dir)
     bridge.build = fe_build   # answers carry the page fingerprint (an older open page reloads quietly when idle)
 
     # Speed: the browser talks to the server about once a second. Inside a fragment, each of those messages re-runs only
