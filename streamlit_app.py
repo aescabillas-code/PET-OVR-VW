@@ -422,6 +422,7 @@ class MongoStore(MemStore):
         # through this app updates the counters at once; they are also re-read from MongoDB every VERS_TTL seconds.
         self._vers: Optional[Dict[str, int]] = None
         self._vers_at = 0.0
+        self._vers_busy = False
         self._reads: Dict[Any, Tuple[int, Any]] = {}
         self._snap: Optional[Tuple[Any, Any]] = None
         self.changes: Dict[str, Any] = {}        # collection -> recent (version, document id) changes made through this app
@@ -516,9 +517,29 @@ class MongoStore(MemStore):
         return f"MongoDB · {host} · db '{self.dbname}'"
 
     def versions(self) -> Dict[str, int]:
+        # Dec 6 (speed): once known, the counters are always answered from memory at once. Our own saves move them in memory
+        # straight away (Dec 3); MongoDB is asked again every VERS_TTL only to notice writes made outside this app (the
+        # IM•LOGIC bridge), and that is done by ONE background refresh while requests keep going. Before, every request
+        # after the 2 s had passed waited for its own database round trip first (several at once on a busy moment).
         with self.lock:
-            if self._vers is not None and time.monotonic() - self._vers_at < VERS_TTL:
+            if self._vers is not None:
+                if time.monotonic() - self._vers_at >= VERS_TTL and not self._vers_busy:
+                    self._vers_busy = True
+                    threading.Thread(target=self._vers_refresh, daemon=True).start()
                 return dict(self._vers)
+        return self._vers_load()
+
+    def _vers_refresh(self) -> None:
+        try:
+            self._vers_load()
+        except Exception:  # noqa: BLE001  the counters in memory stay in use; tried again after VERS_TTL
+            with self.lock:
+                self._vers_at = time.monotonic()
+        finally:
+            with self.lock:
+                self._vers_busy = False
+
+    def _vers_load(self) -> Dict[str, int]:
         try:
             fresh = self._run(lambda: {r["_id"]: int(r["v"]) for r in self.meta.find({})})
         except DbDown:
@@ -622,6 +643,24 @@ class MongoStore(MemStore):
             return {k: v for k, v in d.items() if k != "_id"} if d else None
         d = self._cached(("get", c, i), load)
         return dict(d) if d is not None else None
+
+    def prime(self, c, ids):
+        """Dec 6 (speed): several single-document reads of one collection, fetched in ONE database call and put in the read
+        cache, so each of them is answered at once (a page asks for up to 25 at a time; read one after another they took
+        25 round trips — over 4 s on a slow moment, which made Streamlit drop the answer and the page ask again)."""
+        v = self.version(c)
+        with self.lock:
+            ids = [i for i in dict.fromkeys(str(x) for x in ids) if (self._reads.get(("get", c, i)) or (None,))[0] != v]
+        if len(ids) < 2:
+            return
+        docs = self._run(lambda: {d["_id"]: {k: x for k, x in d.items() if k != "_id"} for d in self.db[c].find({"_id": {"$in": ids}})})
+        with self.lock:
+            if int((self._vers or {}).get(c, 0)) != v:           # changed while reading: let each read go to the database
+                return
+            if len(self._reads) + len(ids) >= READ_CACHE_MAX:
+                self._reads.clear()
+            for i in ids:
+                self._reads[("get", c, i)] = (v, docs.get(i), 1)
 
     def get_many(self, c, ids):
         """Dec 2 (speed): the documents that changed since a page's copy, read in ONE database call (before: one call per
@@ -1279,6 +1318,33 @@ class Bridge:
         while k < len(todo):
             rid, op, ra = todo[k]
             key = (ra.get("c"), ra.get("id")) if isinstance(ra, dict) else None
+            if par and op not in ("put", "patch", "delete") and not str(op).startswith("bridge_"):
+                # Dec 6 (speed): consecutive reads are independent of each other: single-document reads of one collection
+                # are fetched together in one database call, and the rest run at the same time (before: one after another,
+                # e.g. 25 reads = 25 round trips to the database before the answer could go out)
+                reads = []
+                while k < len(todo) and todo[k][1] not in ("put", "patch", "delete") and not str(todo[k][1]).startswith("bridge_"):
+                    reads.append(todo[k])
+                    k += 1
+                by_c: Dict[str, List[str]] = {}
+                for _r, op2, ra2 in reads:
+                    if op2 == "get" and isinstance(ra2, dict) and ra2.get("c") and ra2.get("id") is not None:
+                        by_c.setdefault(str(ra2.get("c")), []).append(str(ra2.get("id")))
+                for c2, ids in by_c.items():
+                    try:
+                        self.store.prime(_coll(c2), ids)
+                    except Exception:  # noqa: BLE001  each read then goes on its own, as before
+                        pass
+                if len(reads) == 1:
+                    out.append((reads[0][0], self._run_one(reads[0][1], reads[0][2])))
+                else:
+                    futs = [(r2[0], _POOL.submit(self._run_one, r2[1], r2[2])) for r2 in reads]
+                    for rid2, f in futs:
+                        try:
+                            out.append((rid2, f.result()))
+                        except Exception as ex:  # noqa: BLE001
+                            out.append((rid2, {"err": {"code": "unavailable", "message": f"{ex.__class__.__name__}", "retry": True}}))
+                continue
             if not par or op not in ("put", "patch", "delete") or not key or key[1] is None:
                 out.append((rid, self._run_one(op, ra)))
                 k += 1

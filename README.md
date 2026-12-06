@@ -2058,3 +2058,72 @@ what was typed in it open again (same person, within 10 minutes), next to the Ad
 
 **Tests** — `tests/live_reload_keep.js` (slow database: change on its way + alarm + immediate reload; reopen; outdated
 copy; page in use never reloads); feature checks; `tests/test_old_pages.py` updated.
+
+## Update — Dec 6, 2026 (03:27): covers go to available agents (no approval); Awaiting cases out of the MW / Due tiles
+
+**Temporary reassignment rule.** When a case owner is on PTO / OFF (or a cover has to move on because its alarm is still
+open at the end of the holder's shift), the case no longer goes to the coordinator on duty. It is shared out between the
+**available agents** — on shift at that time, not off / absent / unavailable, not about to end their shift, never the
+coordinator on duty or the owner — the agent holding the fewest temporary cases first (then the fewest active cases).
+There is **no approval** any more: the agent and the coordinator on duty both get a "🛟 Temporary ownership" notice
+(information only, with OK / OK all and Open case, spoken by the voice alerts), and the case history says who was notified.
+Only when no agent is available does the case go to the coordinator on duty; it moves to an agent as soon as one is
+available while the alarm is still open. Covers made before this update (with the coordinator or waiting for approval) are
+taken over the same way. Everything else stays: the agent gets the real alarm (acknowledge & document), the cover keeps
+moving at each end of shift until the alarm is acknowledged and updated and the next alarm is set, and it ends when the
+owner is on duty again. Report timelines count the new records ("Temporary ownership assigned" / "moved").
+
+**Awaiting Closure Confirmation.** Cases with that status are not counted or listed in the Maintenance Window Reminder tile
+(window start passed) or the Due Reminders tile; they come back in both as soon as the status is changed.
+
+**Tests** — feature checks (cover rule, notices, rotation, fallback, tiles); `tests/live_cover_rotate.js`,
+`tests/live_ownership_cover.js`, `tests/live_sim_voice.js` updated.
+
+## Update — Dec 6, 2026 (07:32): covers never go to the coordinator on duty; made 3 h 30 / 1 h before
+
+- **No fallback to the coordinator on duty.** When no agent is available, the case waits (it stays where it is) and goes
+  to the next available agent as soon as there is one. Covers still held by a coordinator from before move to an agent the
+  same way.
+- **Only cases with something coming up, and only shortly before it.** A case is temporarily reassigned only for an alarm
+  or a maintenance window start: the cover is made **3 hours 30 minutes before the maintenance window starts** and **1 hour
+  before the alarm** (`COVER_LEAD`), to an agent on shift at that time. Cases with nothing coming up stay with their owner.
+  An alarm that already went off unacknowledged while the owner is off is still covered (as before).
+- Everything else from the morning update stays (available agents only, shared out, no approval, notices to the agent and
+  the coordinator on duty, moved on at the end of shift while the alarm is open, back to the owner when on duty).
+
+## Update — Dec 6, 2026 (17:44): cases sorted by maintenance window start; today's maintenance window pop-up
+
+- **Sort.** Active cases are listed by the nearest maintenance window start instead of the next alarm: windows coming up
+  first (nearest on top), then windows that already started (most recent first); cases without a window after them, still
+  by their next reminder. New cases stay on top as before.
+- **Today's maintenance windows pop-up.** At the first sign-in of the day a pop-up lists the maintenance windows starting
+  today (Eastern day, times in EST). Managers / the developer and the coordinator on duty see every case with a window
+  starting today; agents see only the cases they own and the ones temporarily given to them. It can only be closed with
+  **Acknowledge**, which appears after 10 seconds (Escape or clicking outside do nothing). Once per person per day in that
+  browser; no pop-up when there is nothing starting today.
+- **Tests** — feature checks; `tests/live_mwday.js` (also with `MONGO=1`).
+
+## Update — Dec 6, 2026 (20:36): answers no longer dropped (saves / alarms / log-ins), faster on a slow database
+
+**What was going wrong.** The page talks to the server through Streamlit: each message makes Streamlit run the app once and
+send the answer back. Three things made answers get lost or late on a slow moment (opening the app, a busy database):
+1. **`runner.fastReruns = true`** (`.streamlit/config.toml`): a message arriving while the server was still answering the
+   previous one *stopped* that run and started a second one for the same page at the same time; the stopped run kept
+   working and then threw its answer away. Now **false**: a new message waits for the current run.
+2. **The page re-sent after a fixed 4 s** without an answer — on any moment slower than that, every answer was cut off
+   again and again (nothing arrived, the server repeated the same work: slow opening, saves / alarms / log-ins not showing).
+   Now the wait follows how fast the server answers (at least 4 s, 2.5 x the usual answer time, doubled after each
+   unanswered send, at most 20 s), and coming back to the tab no longer cuts off an answer on its way (`web/shim.js`).
+3. **Reads waited on each other on the server**: up to 25 single-document reads per message went to MongoDB one after
+   another, and every request waited for its own re-read of the change counters every 2 s. Now single reads of one
+   collection are fetched in **one** database call (`MongoStore.prime`), the other reads run at the same time, and the
+   counters are always answered from memory (one background refresh every 2 s picks up writes made outside the app).
+
+Measured with the MongoDB-like test database at 2.5–3.5 s per call (much slower than Atlas): before, the app never
+finished opening and nothing reached the other screen; now it opens in ~15 s and an alarm reaches the other screen in ~25 s.
+At normal speed nothing changes (well under a second).
+
+**Clean-up** — removed `tmpApproveAll` (left over from the approval notice, Dec 6 morning); comments brought up to date.
+
+**Tests** — `tests/test_speed_reads.py`; `tests/live_slow_db.js` (slow database: opens, a new case and an alarm reach the
+other screen).
