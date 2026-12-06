@@ -29,7 +29,7 @@ window.ExcelJS={Workbook:function(){const wb={sheets:[],addWorksheet(n){const w=
   const [pa, A] = await open();
   const agent = await A.evaluate(() => { const T = m => { m = ((m % 1440) + 1440) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0') }, nm = minOf(simNow()), on = name => ({ name, role: 'Support', start: T(nm - 60), end: T(nm + 400), days: [1, 1, 1, 1, 1, 1, 1], status: 'available' });
     STAFF = [on('Mwl Agent'), on('Mwl Other')]; ensureMgrs(STAFF); STAFFLOADED = true; saveStaff(true, true); const a = 'Mwl Agent';
-    ME = { role: 'agent', name: a }; SIM_USER = a; applyMe(); saveMe(); lpHide(); try { hideWelcome() } catch (e) {}
+    ME = { role: 'agent', name: a }; SIM_USER = a; applyMe(); saveMe(); lpHide(); try { hideWelcome() } catch (e) {} disAdd(mwDayKey());   // Dec 6: today's maintenance window pop-up already acknowledged (tests/live_mwday.js)
     const M = 60000, n = Date.now(), mk = (id, s, x) => { const c = mkCase(id, a, { account: 'Store ' + id }); if (s != null) c.mw = { s: n + s, e: null, tz: 'ET', by: 'System', ts: n - 36e5 }; Object.assign(c, x || {}); CASES.unshift(c); queueSave(c); return c };
     mk('MWL-NONE', null); mk('MWL-PAST', -45 * M); mk('MWL-SOON', 8 * M); mk('MWL-LATER', 5 * 36e5);
     const d = mk('MWL-DUE', 5 * 36e5); d.items.push({ id: 'dl1', text: 'Call the store', done: false, rem: { at: n - 60000, text: 'Call the store', by: a, setAt: n - 36e5 } }); queueSave(d);
@@ -69,7 +69,7 @@ window.ExcelJS={Workbook:function(){const wb={sheets:[],addWorksheet(n){const w=
   check('the owner gets the maintenance window notice (bottom right, like the transfer notice)', w >= 0 && nt.includes('Maintenance window reminder') && /starts in (8|9|10) min/.test(nt) && !nt.includes('MWL-LATER'), nt.slice(0, 300));
   if (shots) await pa.screenshot({ path: shots + '/notice.png' });
   // second screen (manager) to see the acknowledgement arrive
-  const [pb, B] = await open(); await B.evaluate(() => { ME = { role: 'manager', name: 'Jeff Bote' }; applyMe(); lpHide(); try { hideWelcome() } catch (e) {} }); await sleep(800);
+  const [pb, B] = await open(); await B.evaluate(() => { ME = { role: 'manager', name: 'Jeff Bote' }; applyMe(); lpHide(); try { hideWelcome() } catch (e) {} disAdd(mwDayKey()) }); await sleep(800);
   check('the manager screen gets no notice for the agent\'s case', await B.evaluate(() => document.getElementById('mwn-pop').classList.contains('hidden')));
   await A.evaluate(() => [...document.querySelectorAll('#mwn-pop button')].find(x => x.textContent.trim() === 'Acknowledge' && x.getAttribute('onclick').includes('MWL-SOON')).click()); await sleep(500);
   check('Acknowledge records it in the case', await A.evaluate(() => { const c = getCase('MWL-SOON'); return !!(c.mwAck && c.mwAck.s === c.mw.s && c.log.some(l => l.action === 'Maintenance window reminder acknowledged')) }));

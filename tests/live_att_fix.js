@@ -9,7 +9,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const setup = () => { const ag = n => ({ name: n, role: 'Support', start: '09:00', end: '18:00', days: [1, 1, 1, 1, 1, 1, 1] }); STAFF = [ag('Roland De Juan'), ag('Fx Ana'), ag('Fx Ben')]; STAFF.forEach(p => p.sch = mkSch(p)); ensureMgrs(STAFF); STAFFLOADED = true; ATT_SINCE = new Date('2026-10-01T00:00:00').getTime(); ME = { role: 'manager', name: 'Jeff Bote' }; applyMe(); lpHide(); try { hideWelcome() } catch (e) {} };
   const [pa, A] = await open(); await A.evaluate(setup); await A.evaluate(() => saveStaff(true, true)); await sleep(1500);
   const d1 = await A.evaluate(() => { const f = new Date('2026-12-01T00:00:00').getTime(), t = new Date('2026-12-01T23:59:00').getTime(); return ['Roland De Juan', 'Fx Ana', 'Fx Ben'].map(n => (attOf(n, f, t).list[0] || {}).st) });
-  check('December 1: Roland De Juan Absent, the others present', d1[0] && d1[0].startsWith('Absent') && d1[1] === 'Present (corrected)' && d1[2] === 'Present (corrected)', d1);
+  // Dec 4: the built-in December 1 correction was removed (missed log-ins are fixed with "＋ Log-in"; see tests/feature_checks.js)
   const [pb, B] = await open(); await B.evaluate(setup);
   // Nov 25: Fx Ana has no log-in -> Absent; the manager marks her present on screen A
   await A.evaluate(() => { RPT.from = '2026-11-25'; RPT.to = '2026-11-25'; openSettings(); setTabTo('reports'); rptView('perf') }); await sleep(800);

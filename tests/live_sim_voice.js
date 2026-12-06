@@ -16,10 +16,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   // the reminder alarm (about 20 s in): the manager's monitoring pop-up first, then the owner's alert (spoken with the owner's name)
   for (let i = 0; i < 60; i++) { const m = await F.evaluate(() => remOpen && window._p ? window._p.mode : ''); if (m === 'owner') break; if (m === 'monitor') await F.evaluate(() => popClose()); await sleep(500); }
   await sleep(1500);
-  const st = await F.evaluate(() => ({ said: __said.slice(), mwn: !document.getElementById('mwn-pop').classList.contains('hidden') && document.getElementById('mwn-pop').textContent.includes('Maintenance window reminder'), tmp: !document.getElementById('tmp-pop').classList.contains('hidden') && document.getElementById('tmp-pop').textContent.includes('Temporary ownership approval'), body: document.getElementById('set-body') ? 1 : 0 }));
+  const st = await F.evaluate(() => ({ said: __said.slice(), mwn: !document.getElementById('mwn-pop').classList.contains('hidden') && document.getElementById('mwn-pop').textContent.includes('Maintenance window reminder'), tmp: !document.getElementById('tmp-pop').classList.contains('hidden') && document.getElementById('tmp-pop').textContent.includes('Temporary ownership ('), body: document.getElementById('set-body') ? 1 : 0 }));
   const all = st.said.join(' | ');
   check('simulation: maintenance window notice shown and spoken with the agent\'s name', st.mwn && /the maintenance window for case .+ starts in/.test(all), st);
-  check('simulation: temporary ownership request shown to the coordinator screen and spoken', st.tmp && /temporary ownership approval for case/.test(all), st);
+  check('simulation: temporary ownership notice (Dec 6: information, no approval) shown and spoken', st.tmp && /(is temporarily with|you temporarily have case)/.test(all), st);
   check('simulation: case notification and mention spoken (after one another)', /you have a case notification for case/.test(all) && /you were mentioned on case/.test(all), st.said);
   check('simulation: reminder alert spoken with the owner\'s name', /your reminder for case .+ is due/.test(all), st.said);
   await F.evaluate(() => stopSim()); await sleep(500);

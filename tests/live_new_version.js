@@ -7,7 +7,8 @@ const { chromium } = require('playwright'); const sleep = ms => new Promise(r =>
   let f = p.frames().find(x => x.url().includes('/app'));
   check('the page knows its version and the server sends the current one', await f.evaluate(() => typeof window.__PET_BUILD === 'string' && window.__PET_BUILD.length === 12));
   check('no message while the page is up to date', await f.evaluate(() => !document.getElementById('pet-update')));
-  await f.evaluate(() => { window.__mark = 1; window.__PET_BUILD = 'oldversion00'; });
+  // Dec 4: a page that has just opened and nobody has used yet loads the new copy by itself; this one is in use (clicked)
+  await f.evaluate(() => { window.dispatchEvent(new Event('pointerdown')); window.__mark = 1; window.__PET_BUILD = 'oldversion00'; });
   await sleep(6000);
   const st = await f.evaluate(() => { const d = document.getElementById('pet-update'); return d ? { txt: d.textContent, bg: getComputedStyle(d).backgroundColor, fixed: getComputedStyle(d).position, w: d.getBoundingClientRect().width, vw: innerWidth } : null; });
   check('an older page shows a large red message across the screen asking to refresh', !!st && /refresh/i.test(st.txt) && st.bg === 'rgb(212, 0, 50)' && st.fixed === 'fixed' && st.w >= st.vw - 2, st);

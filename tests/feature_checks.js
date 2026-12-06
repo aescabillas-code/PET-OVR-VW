@@ -2455,48 +2455,60 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
       const b=mkCase('PT-2','Ow P',{});b.items.push({id:'pa',text:'Call',done:false,rem:{at:n+30*60000,text:'Call',by:'Ow P',setAt:n}});CASES.push(b);
       const c=mkCase('PT-3','Ow P',{});c.mw={s:n+8*36e5,e:null,tz:'ET',by:'System',ts:n};CASES.push(c);
       const d=mkCase('PT-4','Ow P',{});d.mw={s:n+30*36e5,e:null,tz:'ET',by:'System',ts:n};CASES.push(d);
-      const e=mkCase('PT-5','Ow A',{});e.mw={s:n+60*60000,e:null,tz:'ET',by:'System',ts:n};CASES.push(e);[a,c,d,e].forEach(x=>x.items=[]);b.items=b.items.filter(i=>i.id==='pa');RID++;coverTick(n)})()`);
+      const f=mkCase('PT-6','Ow P',{});f.items.push({id:'pf',text:'Call later',done:false,rem:{at:n+4*36e5,text:'Call later',by:'Ow P',setAt:n}});CASES.push(f);
+      const e=mkCase('PT-5','Ow A',{});e.mw={s:n+60*60000,e:null,tz:'ET',by:'System',ts:n};CASES.push(e);[a,c,d,e].forEach(x=>x.items=[]);b.items=b.items.filter(i=>i.id==='pa');f.items=f.items.filter(i=>i.id==='pf');RID++;coverTick(n)})()`);
     const tm = id => J(A.run(`JSON.stringify(getCase('${id}').tmp||null)`));
-    check('owner on PTO + maintenance window within the day: temporarily to the coordinator on duty, waiting for approval; owner unchanged', (t => t && t.n === 'Co One' && t.st === 'pend' && t.kind === 'mw')(tm('PT-1')) && A.run("getCase('PT-1').owner") === 'Ow P' && A.run("getCase('PT-1').log.some(l=>l.action==='Temporary ownership requested')") === true, JSON.stringify([tm('PT-1'),A.run("JSON.stringify([offRest(pers('Ow P'),Date.now()),schedVal(pers('Ow P'),wall(new Date())),codFor(Date.now()+150*60000),caseTrigs(getCase('PT-1'),Date.now()-1800000,Date.now()+864e5)])")]));
-    check('... an alarm within the day too (kind alarm)', (t => t && t.n === 'Co One' && t.kind === 'alarm')(tm('PT-2')), tm('PT-2'));
-    check('... a window outside the current coordinator\'s shift goes to the coordinator on duty then (Co Two)', (t => t && t.n === 'Co Two')(tm('PT-3')), tm('PT-3'));
+    check('owner on PTO + maintenance window within the day (Dec 6): temporarily to an available agent (never the coordinator on duty), no approval; owner unchanged', (t => t && t.n === 'Ow B' && t.st === 'ok' && t.kind === 'mw' && t.ntf)(tm('PT-1')) && A.run("getCase('PT-1').owner") === 'Ow P' && A.run("getCase('PT-1').log.some(l=>l.action==='Temporary ownership assigned'&&/Ow B \\(available agent\\)/.test(l.details)&&/Notified: Ow B and Co One \\(coordinator on duty\\)/.test(l.details))") === true, JSON.stringify([tm('PT-1'),A.run("JSON.stringify(getCase('PT-1').log.slice(-1))")]));
+    check('... shared out: the next one goes to the agent holding the fewest temporary cases (alarm → Ow A)', (t => t && t.n === 'Ow A' && t.kind === 'alarm' && t.st === 'ok')(tm('PT-2')), tm('PT-2'));
+    check('... not yet for a window more than 3 h 30 min away (8 h), nor an alarm more than 1 hour away', tm('PT-3') === null && tm('PT-6') === null, [tm('PT-3'), tm('PT-6')]);
     check('... nothing for a window more than a day away, or when the owner is working', tm('PT-4') === null && tm('PT-5') === null);
+    A.run("ME={role:'agent',name:'Ow B'};SIM_USER='Ow B';applyMe();tmpRender()");
+    { const h = String(A.run("$('tmp-pop').innerHTML")); check('the agent gets a notice (information only, OK — no approval)', h.includes('Temporary ownership (') && h.includes('no approval needed') && h.includes("tmpOk('PT-1')") && !h.includes('Approve') && h.includes('have this case temporarily') && A.run("$('tmp-pop').classList.contains('hidden')") === false, h.slice(0, 300)); }
+    check('... and gets its alarms and maintenance window notices at once', A.run("coverMine(getCase('PT-1'))") === true && A.run("mwnList().some(c=>c.id==='PT-1')") === true && htmlSrc.includes("if(coverMine(c)&&!SIMON){remQueue.push"));
+    A.run("tmpOk('PT-1')");
+    check('... OK closes it for that person', A.run("tmpList().length") === 0 && A.run("$('tmp-pop').classList.contains('hidden')") === true);
     A.run("ME={role:'agent',coord:true,name:'Co One'};SIM_USER='Co One';applyMe();tmpRender()");
-    { const h = String(A.run("$('tmp-pop').innerHTML")); check('the coordinator gets a notice like the transfer notice, with Approve / Approve all', h.includes('Temporary ownership approval (') && h.includes("tmpApprove('PT-1')") && A.run("$('tmp-pop').classList.contains('hidden')") === false, h.slice(0, 200)); }
-    A.run("tmpApprove('PT-1')");
-    check('... approving: recorded in the case; the coordinator now gets its alarms and maintenance window notices', (t => t && t.st === 'ok' && t.by === 'Co One')(tm('PT-1')) && A.run("getCase('PT-1').log.some(l=>l.action==='Temporary ownership approved')") === true && A.run("coverMine(getCase('PT-1'))") === true && A.run("mwnList().some(c=>c.id==='PT-1')") === true && htmlSrc.includes("||coverMine(c))remQueue.push"));
-    A.run("tmpApproveAll()");
-    check('... Approve all handles the rest of their requests', tm('PT-2').st === 'ok' && A.run("tmpList().length") === 0);
-    A.run("(()=>{getCase('PT-1').mw.s=Date.now()+8*36e5;RID++;coverTick(Date.now())})()");
-    check('... a new window time outside that coordinator\'s shift moves the cover to the next coordinator on duty (approval again)', (t => t && t.n === 'Co Two' && t.prev === 'Co One' && t.st === 'pend')(tm('PT-1')), tm('PT-1'));
-    check('... the case list and case window show the cover', A.run("coverBadge(getCase('PT-1'))").includes('🛟 Co Two'));
+    { const h = String(A.run("$('tmp-pop').innerHTML")); check('the coordinator on duty is notified of every cover too (OK all)', A.run("tmpList().map(c=>c.id).sort().join()") === 'PT-1,PT-2' && h.includes('tmpOkAll()') && h.includes('Temporarily with <b>Ow B</b>'), h.slice(0, 300)); }
+    A.run("tmpOkAll()");
+    check('... OK all closes them', A.run("tmpList().length") === 0);
+    A.run("(()=>{const b=pers('Ow B');window.__ob=[b.start,b.end];const tt=m=>{m=((m%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};b.end=tt(minOf(simNow())+60);getCase('PT-1').mw.s=Date.now()+200*60000;RID++;coverTick(Date.now());b.start=__ob[0];b.end=__ob[1]})()");
+    check('... a window time outside that agent\'s shift moves the cover to an agent on shift then (no approval)', (t => t && t.n === 'Ow A' && t.prev === 'Ow B' && t.st === 'ok')(tm('PT-1')), tm('PT-1'));
+    check('... the case list and case window show the cover', A.run("coverBadge(getCase('PT-1'))").includes('🛟 Ow A'));
+    A.run("(()=>{getCase('PT-3').mw.s=Date.now()+200*60000;getCase('PT-6').items[0].rem.at=Date.now()+50*60000;RID++;coverTick(Date.now())})()");
+    check('... reassigned once the window is 3 h 30 min away / the alarm 1 hour away', ['Ow A', 'Ow B'].includes((tm('PT-3') || {}).n) && ['Ow A', 'Ow B'].includes((tm('PT-6') || {}).n), [tm('PT-3'), tm('PT-6')]);
+    A.run("(()=>{const c=getCase('PT-2');c.tmp={n:'Co One',from:'Ow P',at:Date.now()-6e5,due:+c.tmp.due,kind:'alarm',st:'pend'};RID++;coverTick(Date.now())})()");
+    check('a cover still with the coordinator on duty (or waiting for approval, from before) goes to an available agent', (t => t && t.n !== 'Co One' && ['Ow A', 'Ow B'].includes(t.n) && t.st === 'ok')(tm('PT-2')), tm('PT-2'));
     A.run(`(()=>{const p=pers('Ow P');p.msch={};RID++;coverTick(Date.now())})()`);
-    check('owner on duty again: the case is back with them (cover ended, logged)', tm('PT-1') === null && tm('PT-2') === null && A.run("getCase('PT-1').log.some(l=>l.action==='Temporary ownership ended')") === true && A.run("getCase('PT-1').owner") === 'Ow P');
-    // (3b) Dec 4: an alarm not acknowledged and updated keeps the case moving to the next coordinator on duty at each end of shift
+    check('owner on duty again: the case is back with them (cover ended, logged)', tm('PT-1') === null && tm('PT-2') === null && tm('PT-3') === null && A.run("getCase('PT-1').log.some(l=>l.action==='Temporary ownership ended')") === true && A.run("getCase('PT-1').owner") === 'Ow P');
+    // (3b) Dec 4 / Dec 6: an alarm not acknowledged and updated keeps the case moving to the next available agent (not the coordinator on duty) at each end of shift
     {
       const r = J(A.run(`JSON.stringify((()=>{const n=Date.now(),k=dkey(wall(n)),sv=STAFF.map(p=>Object.assign({},p)),svC=COORDS.slice(),svCod=JSON.parse(JSON.stringify(COD)),svNP=nextPop,out={};
-        STAFF.push(${JSON.stringify(ag('Co Old', -600, -60))},${JSON.stringify(ag('Co Three', -30, 400))});COORDS=['Co One','Co Two','Co Old','Co Three'];
+        STAFF.push(${JSON.stringify(ag('Ag Old', -600, -60))});
+        const svIA=isAbsentNow;isAbsentNow=()=>false;STAFF.forEach(q=>{if(q.name==='Ow A'||q.name==='Ow B'){q.status='available';q.reason=''}});
         const p=pers('Ow P');p.msch={};p.msch[k]='PTO';p.msch[dkey(wall(n+864e5))]='PTO';
-        const c=mkCase('PT-R','Ow P',{});c.items=[{id:'ra',text:'Call the site',done:false,rem:{at:n-2*36e5,text:'Call the site',by:'Ow P',setAt:n-5*36e5}}];c.tmp={n:'Co Old',from:'Ow P',at:n-3*36e5,due:n-2*36e5,kind:'alarm',st:'ok'};CASES.push(c);
+        CASES.forEach(x=>{x.tmp=null});const c=mkCase('PT-R','Ow P',{});c.items=[{id:'ra',text:'Call the site',done:false,rem:{at:n-2*36e5,text:'Call the site',by:'Ow P',setAt:n-5*36e5}}];c.tmp={n:'Ag Old',from:'Ow P',at:n-3*36e5,due:n-2*36e5,kind:'alarm',st:'ok'};CASES.push(c);
         const T=()=>{OWN_T=0;RID++;coverTick(Date.now())},tm=()=>JSON.parse(JSON.stringify(c.tmp||null));
         T();out.m1=tm();out.log1=c.log.filter(l=>l.action==='Temporary ownership moved').map(l=>l.details);
         T();out.m2=tm();
-        const one=pers('Co One'),o1={s:one.start,e:one.end};const tt=m=>{m=((m%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')},nmn=minOf(simNow());
-        one.start=tt(nmn-600);one.end=tt(nmn-5);COD={cur:{n:'Co Three',from:Date.now()},hist:[]};T();out.m3=tm();
-        // the new holder gets the open alarm again (the real acknowledge alarm, not the monitoring one), once
-        nextPop=()=>{};ME={role:'agent',coord:true,name:'Co Three'};SIM_USER='Co Three';applyMe();remQueue=[];remCheck();out.q1=remQueue.filter(q=>q.cid==='PT-R').map(q=>q.mode);remQueue=[];remCheck();out.q2=remQueue.filter(q=>q.cid==='PT-R').length;remQueue=[];nextPop=svNP;
+        const tt=m=>{m=((m%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')},nmn=minOf(simNow()),X=pers(c.tmp.n),Y=pers(c.tmp.n==='Ow A'?'Ow B':'Ow A'),A1=Y,B1=X,oa={s:A1.start,e:A1.end},ob={s:B1.start,e:B1.end};out.X=X.name;out.Y=Y.name;
+        B1.start=tt(nmn-600);B1.end=tt(nmn-5);T();out.m3=tm();
+        // the agent now holding it gets the open alarm again (the real acknowledge alarm), once
+        nextPop=()=>{};ME={role:'agent',name:Y.name};SIM_USER=Y.name;applyMe();remQueue=[];remCheck();out.q1=remQueue.filter(q=>q.cid==='PT-R').map(q=>q.mode);remQueue=[];remCheck();out.q2=remQueue.filter(q=>q.cid==='PT-R').length;remQueue=[];nextPop=svNP;
         // acknowledged and documented, but no next alarm yet: still open
-        c.items[0].rem.done={text:'Called',by:'Co Three',at:Date.now()};c.items[0].done=true;out.why1=coverOpenWhy(c,c.tmp,Date.now());
-        const three=pers('Co Three');three.start=tt(nmn-600);three.end=tt(nmn-5);one.start=o1.s;one.end=o1.e;COD={cur:{n:'Co One',from:Date.now()},hist:[]};T();out.m4=tm();
+        c.items[0].rem.done={text:'Called',by:Y.name,at:Date.now()};c.items[0].done=true;out.why1=coverOpenWhy(c,c.tmp,Date.now());
+        A1.start=tt(nmn-600);A1.end=tt(nmn-5);B1.start=ob.s;B1.end=ob.e;T();out.m4=tm();
+        // nobody available: only then the coordinator on duty
+        B1.start=tt(nmn-600);B1.end=tt(nmn-5);out.fb=coverPick(c,Date.now(),Date.now(),X.name);T();out.stay=(c.tmp||{}).n;B1.start=ob.s;B1.end=ob.e;A1.start=oa.s;A1.end=oa.e;
         // the next alarm is set: no longer open, the case stays where it is
-        c.items.push({id:'rb',text:'Follow up',done:false,rem:{at:Date.now()+36e5,text:'Follow up',by:'Co One',setAt:Date.now()}});out.why2=coverOpenWhy(c,c.tmp,Date.now());const nb=c.log.filter(l=>l.action==='Temporary ownership moved').length;T();out.moves=c.log.filter(l=>l.action==='Temporary ownership moved').length-nb;out.m5=tm();
-        CASES.splice(CASES.indexOf(c),1);STAFF=sv;COORDS=svC;COD=svCod;ME={role:'manager',name:'Jeff Bote'};SIM_USER='Jeff Bote';applyMe();return out})())`));
-      check('cover rule (Dec 4): an alarm not acknowledged and updated when the covering coordinator\'s shift ended moves the case to the coordinator on duty (approval asked, logged with the reason)', r.m1 && r.m1.n === 'Co One' && r.m1.prev === 'Co Old' && r.m1.st === 'pend' && r.m1.rot === 1 && /not acknowledged and updated/.test(r.log1[0] || ''), r);
-      check('... it stays with that coordinator while they are on shift', r.m2 && r.m2.n === 'Co One' && r.m2.rot === 1, r.m2);
-      check('... at their end of shift it moves on to the next coordinator on duty, and so on', r.m3 && r.m3.n === 'Co Three' && r.m3.prev === 'Co One' && r.m3.rot === 2, r.m3);
-      check('... the coordinator now holding it gets the open alarm again (acknowledge alarm, not the monitoring one), only once', JSON.stringify(r.q1) === '["owner"]' && r.q2 === 0, r);
-      check('... acknowledged but no next alarm set: still moving at the end of shift', r.why1 === 'no next alarm has been set' && r.m4 && r.m4.n === 'Co One' && r.m4.rot === 3, r);
-      check('... once the next alarm is set it stops moving', r.why2 === '' && r.moves === 0 && r.m5 && r.m5.n === 'Co One', r);
+        c.items.push({id:'rb',text:'Follow up',done:false,rem:{at:Date.now()+36e5,text:'Follow up',by:X.name,setAt:Date.now()}});out.why2=coverOpenWhy(c,c.tmp,Date.now());const nb=c.log.filter(l=>l.action==='Temporary ownership moved').length;T();out.moves=c.log.filter(l=>l.action==='Temporary ownership moved').length-nb;out.m5=tm();
+        CASES.splice(CASES.indexOf(c),1);isAbsentNow=svIA;STAFF=sv;COORDS=svC;COD=svCod;ME={role:'manager',name:'Jeff Bote'};SIM_USER='Jeff Bote';applyMe();return out})())`));
+      check('cover rule (Dec 4/6): an alarm not acknowledged and updated when the holder\'s shift ended moves the case to an available agent (not the coordinator on duty), no approval, logged with the reason', r.m1 && ['Ow A', 'Ow B'].includes(r.m1.n) && r.m1.prev === 'Ag Old' && r.m1.st === 'ok' && r.m1.rot === 1 && /not acknowledged and updated/.test(r.log1[0] || '') && (r.log1[0] || '').includes(r.m1.n + ' (available agent)') && (r.log1[0] || '').includes('Notified: ' + r.m1.n + ' and Co One (coordinator on duty)'), r);
+      check('... it stays with that agent while they are on shift', r.m2 && r.m2.n === r.X && r.m2.rot === 1, r.m2);
+      check('... at their end of shift it moves on to the next available agent, and so on', r.m3 && r.m3.n === r.Y && r.m3.prev === r.X && r.m3.rot === 2, r.m3);
+      check('... the agent now holding it gets the open alarm again (acknowledge alarm), only once', JSON.stringify(r.q1) === '["owner"]' && r.q2 === 0, r);
+      check('... acknowledged but no next alarm set: still moving at the end of shift', r.why1 === 'no next alarm has been set' && r.m4 && r.m4.n === r.X && r.m4.rot === 3, r);
+      check('... no agent available: it waits for the next available agent (never the coordinator on duty)', r.fb === null && r.stay === r.X, [r.fb, r.stay]);
+      check('... once the next alarm is set it stops moving', r.why2 === '' && r.moves === 0 && r.m5 && r.m5.n === r.X, r);
     }
     // (4) maintenance windows scheduled per day: Reports → Daily trend (table + Excel) and the Report builder (Dec 2, 02:40)
     A.run("ME={role:'manager',name:'Jeff Bote'};SIM_USER='Jeff Bote';applyMe();RID++");
@@ -2577,7 +2589,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     const txt = J(A.run('JSON.stringify(__said3)')).join(' | ') + ' || ' + JSON.stringify(r3);
     check('mentions are spoken with the agent\'s name', /you were mentioned on case V Q - 1 by Jeff Bote/.test(String(A.run("JSON.stringify(VQ.map(x=>x.text).concat(VCUR?[VCUR.u.text]:[]))")) + txt), txt);
     check('the maintenance window notice (before the start) and the temporary ownership request are spoken too', /the maintenance window for case V Q - 2 starts in/.test(txt + String(A.run("JSON.stringify(VQ.map(x=>x.text))"))) || A.run("String(mwnRender+'').includes(\"voiceSay(vt,'mwn')\")"), txt);
-    check('... temporary ownership request text for the coordinator', A.run("String(tmpRender+'').includes('temporary ownership approval for case')") && A.run("String(mwnRender+'').includes(\"voiceSay(vt,'mwn')\")") && A.run("String(ackMention+'').includes(\"voiceStop('men')\")"));
+    check('... temporary ownership notice text (Dec 6: for the agent and the coordinator on duty)', A.run("String(tmpRender+'').includes('you temporarily have case')") && A.run("String(tmpRender+'').includes('is temporarily with')") && A.run("String(mwnRender+'').includes(\"voiceSay(vt,'mwn')\")") && A.run("String(ackMention+'').includes(\"voiceStop('men')\")"));
     const r5 = J(A.run(`JSON.stringify((()=>{const c=getCase('VQ-2');c.mw.s=Date.now()-1000;const said=[];VQ=[];VCUR=null;window.speechSynthesis={speak:u=>said.push(u.text),cancel(){},getVoices:()=>[]};mwnRender();return said})())`));
     check('... and again at the start of the maintenance window (second alert)', r5.some(t => /maintenance window for case V Q - 2 starts now/.test(t)) || r5.some(t => /V Q - 2/.test(t)), JSON.stringify(r5));
     A.run("ackMention();hide('mwn-pop');hide('tmp-pop');VQ=[];VCUR=null;CASES.length=0;Object.keys(ST).filter(k=>/^VQ-/.test(k)).forEach(k=>{clearTimeout(ST[k]);ST[k]=0;PEND.delete(k)});ME={role:'manager',name:'Jeff Bote'};applyMe();DBON=__db6");
@@ -2594,7 +2606,40 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
   }
   // ---------- Dec 2 (06:20): the simulation shows the new alerts ----------
   {
-    check('simulation: maintenance window notice (before the start, then at the start) and a temporary ownership request, with voice alerts; listed in the timeline', htmlSrc.includes('m.simMw=true') && htmlSrc.includes("st:'pend',sim:true") && htmlSrc.includes('temporary ownership request for the coordinator on duty (🗣 voice alert)') && htmlSrc.includes('Manager/Coordinator mention (🗣 voice alert)') && A.run("String(mwnList+'').includes('c.simMw')") && A.run("String(tmpList+'').includes('t.sim')"));
+    check('simulation: maintenance window notice (before the start, then at the start) and a temporary ownership notice, with voice alerts; listed in the timeline', htmlSrc.includes('m.simMw=true') && htmlSrc.includes("st:'ok',ntf:1,sim:true") && htmlSrc.includes('temporary ownership notice for the agent and the coordinator on duty (🗣 voice alert)') && htmlSrc.includes('Manager/Coordinator mention (🗣 voice alert)') && A.run("String(mwnList+'').includes('c.simMw')") && A.run("String(tmpList+'').includes('t.sim')"));
+  }
+  // ---------- Dec 6 (17:44): active cases sorted by the nearest maintenance window start; today's maintenance window pop-up ----------
+  {
+    const r = J(A.run(`JSON.stringify((()=>{const keep=CASES.slice(),svME=ME,svSU=SIM_USER,svCod=JSON.parse(JSON.stringify(COD)),n=Date.now(),ag=['Md Ana','Md Ben','Md Cy'];CASES.length=0;
+      const day=String(toLIET(n)).slice(0,10),sameDay=t=>String(toLIET(t)).slice(0,10)===day,t1=sameDay(n+20*60000)?n+20*60000:n-40*60000,t2=sameDay(n+40*60000)?n+40*60000:n-20*60000;
+      const mk=(id,own,mw,rem)=>{const c=mkCase(id,own,{});c.items=rem?[{id:'r',text:'x',done:false,rem:{at:rem,text:'x',by:own,setAt:n}}]:[];c.mw=mw?{s:mw,e:null,tz:'ET',by:'System',ts:n}:null;c.ts=n-864e5;c.isNew=false;c.seen=true;CASES.push(c);return c};
+      mk('SO-NONE',ag[0],0,n+5*60000);mk('SO-FAR',ag[0],n+30*36e5,n+6*60000);mk('SO-NEAR',ag[0],n+2*36e5,n+9*36e5);mk('SO-MID',ag[1],n+5*36e5,0);mk('SO-PAST',ag[1],n-36e5,0);
+      const T1=mk('MD-OWN',ag[0],t1,0),T2=mk('MD-OTHER',ag[1],t2,0),T3=mk('MD-TMP',ag[2],t2,0);T3.tmp={n:ag[0],from:ag[2],at:n,due:t2,kind:'mw',st:'ok'};
+      const order=CASES.filter(c=>c.id.startsWith('SO-')).map(c=>({c,i:0,n:nextAt(c),...mwSortKey(c,n)})).sort((x,y)=>x.g-y.g||x.k-y.k||(x.n==null)-(y.n==null)||(x.n!=null&&y.n!=null&&x.n-y.n)).map(x=>x.c.id);
+      ME={role:'agent',name:ag[0]};SIM_USER=ag[0];COD={cur:{n:'Nobody Here',from:n},hist:[]};const agentL=mwDayList().map(c=>c.id);
+      ME={role:'manager',name:'Jeff Bote'};SIM_USER='Jeff Bote';const mgrL=mwDayList().map(c=>c.id);
+      ME={role:'agent',name:ag[1]};SIM_USER=ag[1];COD={cur:{n:ag[1],from:n},hist:[]};const codL=mwDayList().map(c=>c.id);
+      CASES.length=0;keep.forEach(x=>CASES.push(x));ME=svME;SIM_USER=svSU;COD=svCod;return{order,agentL,mgrL,codL}})())`));
+    const md = L => L.filter(x => x.startsWith('MD-')).sort();
+    check('active cases are sorted by the nearest maintenance window start (coming up first, then started; no window last, by reminder)', JSON.stringify(r.order) === '["SO-NEAR","SO-MID","SO-FAR","SO-PAST","SO-NONE"]', JSON.stringify(r.order));
+    check('the render uses that order (new cases still first)', htmlSrc.includes('...mwSortKey(c,Date.now())}))  .sort((x,y)=>isNew(y.c)-isNew(x.c)||(isNew(x.c)&&isNew(y.c)&&((y.c.ts||0)-(x.c.ts||0)))||x.g-y.g||x.k-y.k'));
+    check("today's maintenance window pop-up: an agent sees only their own cases and the ones temporarily given to them", JSON.stringify(md(r.agentL)) === '["MD-OWN","MD-TMP"]', JSON.stringify(r));
+    check('... managers and the coordinator on duty see every case with a window starting today (not other days)', JSON.stringify(md(r.mgrL)) === '["MD-OTHER","MD-OWN","MD-TMP"]' && JSON.stringify(md(r.codL)) === '["MD-OTHER","MD-OWN","MD-TMP"]' && !r.mgrL.includes('SO-FAR'), JSON.stringify(r));
+    check('... only Acknowledge closes it, shown after 10 seconds; once per person per day', htmlSrc.includes('const MWDAY_WAIT=10000') && htmlSrc.includes("function mwDayAck(){if(!MWDAY||Date.now()-MWDAY.t0<MWDAY_WAIT)return;disAdd(mwDayKey())") && htmlSrc.includes("const mwDayKey=()=>'MWDAY|'+akey(meKey())+'|'+String(toLIET(Date.now())).slice(0,10);"));
+  }
+  // ---------- Dec 6: Awaiting Closure Confirmation cases are not in the Maintenance Window Reminder / Due Reminders tiles ----------
+  {
+    const r = J(A.run(`JSON.stringify((()=>{const keep=CASES.slice(),a=(STAFF.find(p=>!isMgr(p))||{name:'X'}).name,n=Date.now();CASES.length=0;
+      const mk=(id,st)=>{const c=mkCase(id,a,{});c.mw={s:n-36e5,e:null,tz:'ET',by:'System',ts:n};c.items=[{id:'i1',text:'Call',done:false,rem:{at:n-6e5,text:'Call',by:a,setAt:n-36e5}}];c.cstatus=st;CASES.push(c);return c};
+      const w=mk('AW-1',AWC),o=mk('AW-2','Scheduled');RID++;MWPC=null;
+      const rows=()=>String(document.getElementById('rows').innerHTML),listed=(f)=>{MWF=f==='mw';DUEF=f==='due';TAB='active';RID++;render0();const h=rows();MWF=false;DUEF=false;return{w:h.includes('AW-1'),o:h.includes('AW-2')}};
+      const out={mwN:mwPastList().map(c=>c.id),mwL:listed('mw'),dueL:listed('due')};render0();out.dueTile=String(document.getElementById('stats').innerHTML).match(/Due Reminders/)?true:false;
+      let due=0;CASES.forEach(c=>{due+=isAwc(c)?0:dueList(c).length});out.due=due;
+      w.cstatus='Scheduled';RID++;MWPC=null;out.back={mwN:mwPastList().map(c=>c.id).sort(),mwL:listed('mw'),dueL:listed('due')};
+      CASES.length=0;keep.forEach(x=>CASES.push(x));TAB='active';RID++;MWPC=null;return out})())`));
+    check('Awaiting Closure Confirmation: not in the Maintenance Window Reminder tile (count and list) for a passed window start', JSON.stringify(r.mwN) === '["AW-2"]' && !r.mwL.w && r.mwL.o, JSON.stringify(r));
+    check('... not in the Due Reminders tile (count and list)', r.due === 1 && !r.dueL.w && r.dueL.o, JSON.stringify(r));
+    check('... back in both once the status is changed', JSON.stringify(r.back.mwN) === '["AW-1","AW-2"]' && r.back.mwL.w && r.back.dueL.w, JSON.stringify(r.back));
   }
   // ---------- Dec 4 (02:52): saves waiting behind one on its way are never lost when the page goes away ----------
   {
