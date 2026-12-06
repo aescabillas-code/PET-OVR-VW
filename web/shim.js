@@ -38,6 +38,13 @@
   var WRITE_OPS = { put: 1, patch: 1, delete: 1, asset_put: 1, asset_del: 1 }, WRITE_MAX = 15 * 60000, OUTBOX = 'pet_outbox', DOWN = false;
   var CID = 'c' + Math.random().toString(36).slice(2) + Date.now().toString(36);
   var SEQ = 0, TICK = 0, PEND = {}, ACK = [], SYNC = false, VERS = {}, STORE = '', ERR = '', lastOk = 0, kickT = null, AWAIT = 0;
+  /* Dec 6: how long to wait for an answer before sending again follows how fast the server is answering. A message sent
+     while the server is still working on the previous one makes Streamlit drop that run's answer; with a fixed 4 s, any
+     moment slower than that (opening the app, a slow database) dropped every answer again and again — nothing arrived
+     (saves, alarms, log-ins not showing) and the server did the same work over and over (slow opening). Now: at least 4 s,
+     2.5 x the usual answer time, doubled after each unanswered send, at most 20 s. */
+  var RTT = 0, MISS = 0, SENTAT = {};
+  function holdNow() { var h = Math.max(HOLD, RTT * 2.5); if (MISS) h = Math.max(h, HOLD * Math.pow(2, Math.min(MISS, 3))); return Math.min(h, 20000); }
   var BOOT = {}, BOOT_OK = false, readyRes, READY = new Promise(function (r) { readyRes = r; });   // BOOT: everything saved so far, delivered with the very first render
   /* Nov 18: the last data this browser saw is kept in its storage. When the page reloads (Streamlit reconnecting, a
    * refresh), it is shown straight away instead of zeros, and replaced as soon as the server's copy arrives.
@@ -73,8 +80,10 @@
     if (!SYNC) return;
     var now = Date.now(), reqs = [];
     /* one message at a time: while the server is still answering the last one, wait (the answer triggers the next send).
-       A second message sent too early can cut the first one off on a slow connection. After HOLD ms we send anyway. */
-    if (AWAIT && now - AWAIT < HOLD) return;
+       A second message sent too early cuts the first one off (Streamlit drops that run's answer). After holdNow() ms
+       (at least HOLD, longer while the server is slow — Dec 6) we send anyway. */
+    if (AWAIT && now - AWAIT < holdNow()) return;
+    if (AWAIT) MISS++;                                                              // the last message got no answer in time
     /* Nov 18 (16:00): saves go first and every message stays small. Before, all waiting requests went in one message;
      * a report reading a whole month made one very large answer that held up the saves behind it (the delay) and
      * could choke the page (the white screen). Now: every save, then at most 4 list reads and 25 single reads; the
@@ -98,7 +107,7 @@
        along with the saves (small, quick to answer); everything else is as before. */
     var waited = ws.length ? gs.filter(function (p) { return p.t0 && now - p.t0 >= 2000; }).slice(0, 5) : [];
     (ws.length ? ws.slice(0, 40).concat(waited) : ls.slice(0, 4).concat(gs.slice(0, 25))).forEach(function (p) { p.sent = now; p.tk = tk; reqs.push({ id: p.id, op: p.op, a: p.a }); });
-    AWAIT = now;
+    AWAIT = now; SENTAT[tk] = now;
     send('streamlit:setComponentValue', { value: { cid: CID, tick: tk, reqs: reqs, ack: ACK.splice(0), have: haveVers(), b: window.__PET_BUILD || '', u: String(window.__petUser || '').slice(0, 60) }, dataType: 'json' });
   }
   /* the version of each collection this page already holds: the server sends back only what is newer */
@@ -199,7 +208,7 @@
   setInterval(beat, POLL);
   setInterval(function () { if (SYNC && !DOWN) try { replayOutbox(true); } catch (e) {} }, 60000);   // history/attendance left over from a long outage
   /* coming back to the tab (browsers slow timers down in background tabs): ask for the latest at once */
-  function wake() { if (!SYNC) return; AWAIT = 0; flush(); }
+  function wake() { if (!SYNC) return; if (AWAIT && Date.now() - AWAIT < holdNow()) return; AWAIT = 0; flush(); }   // Dec 6: never cuts off an answer on its way
   try { document.addEventListener('visibilitychange', function () { if (!document.hidden) wake(); }); window.addEventListener('focus', wake); window.addEventListener('online', wake); } catch (e) {}   // idle heartbeat: one quiet rerun every few seconds; saves go out immediately (kick)
 
   /* Faster opening (Nov 24): the data sent with the first answer comes compressed (about 8 times smaller, so it arrives much
@@ -264,6 +273,7 @@
     if (r.boot && (!BOOT_OK || CACHED)) { BOOT = r.boot; BOOT_OK = true; CACHED = false; window.__petCacheOnly = false; }
     else if (CACHED && r.vers) { BOOT = {}; CACHED = false; window.__petCacheOnly = false; }   // no copy came with the answer: the stored one is dropped and everything is read from the server
     if (typeof r.tk === 'number' && r.tk > LASTTK && r.tk <= TICK) LASTTK = r.tk;
+    if (typeof r.tk === 'number' && SENTAT[r.tk]) { var smp = Date.now() - SENTAT[r.tk]; RTT = RTT ? RTT * 0.7 + smp * 0.3 : smp; MISS = 0; Object.keys(SENTAT).forEach(function (k) { if (+k <= r.tk) delete SENTAT[k]; }); }
     SYNC = true; AWAIT = 0; readyRes();
     STORE = r.store || STORE;
     DOWN = !!r.down;
