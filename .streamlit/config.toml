@@ -7,4 +7,9 @@ runOnSave = false
 gatherUsageStats = false
 
 [runner]
-fastReruns = true
+# Dec 6: false. With true, every message the page sent while the server was still answering the previous one STOPPED that
+# run and started a second one for the same page at the same time; the stopped run kept working and then threw its answer
+# away. On a slow moment (opening, a slow database) this repeated every few seconds: answers never arrived (saves, alarms,
+# log-ins not showing), the server did the same work several times over (slow opening) and the frame could flash.
+# Now a new message waits for the current run (Streamlit then runs again at once with it).
+fastReruns = false
