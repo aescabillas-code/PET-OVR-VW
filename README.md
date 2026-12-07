@@ -2127,3 +2127,33 @@ At normal speed nothing changes (well under a second).
 
 **Tests** — `tests/test_speed_reads.py`; `tests/live_slow_db.js` (slow database: opens, a new case and an alarm reach the
 other screen).
+
+## Update — Dec 7, 2026 (18:08): covers back to the coordinator on duty; absent cover; sort by due time; MW time zones
+
+- **Temporary reassignment goes to the coordinator on duty only** (the Dec 6 sharing out between available agents is
+  reverted). The rest stays: only for an alarm / maintenance window start coming up (3 h 30 min before the window, 1 hour
+  before the alarm), no approval (the coordinator on duty gets the notice and presses OK), and while the alarm is not
+  acknowledged and updated (next alarm set) the case moves to the next coordinator on duty at each end of shift. A cover
+  still held by an agent from the Dec 6 rule moves to the coordinator on duty.
+- **New reason: absent.** An owner who is on shift but still not logged in **5 minutes** after the start of the shift is
+  covered the same way (their cases with an alarm / maintenance window start coming up go to the coordinator on duty,
+  logged as "is absent (not logged in 5 minutes after the start of the shift)"). As soon as the owner logs in, those cases
+  are no longer temporarily reassigned ("… logged in: the case is back with …").
+- **Sort reverted:** active cases are sorted by the nearest due time (next reminder) again; new cases stay on top.
+- **Next Reminder** in the case table shows the date and the time (e.g. "Dec 8, 9:30 PM").
+- **CSR only** cases have a "🧾 CSR only" tag next to the case number in the case table.
+- **Maintenance window time zone.** Set / Edit / Update / Add new maintenance window have a **Time zone** list: Eastern
+  (EST / EDT) first and selected by default, then the common zones and every zone of Settings → Timezone and Data. Start and
+  end are typed in that zone; the window keeps its zone (`z`) and the case (window list, case table, Excel) shows the
+  local time with the zone. `s` / `e` stay the real moments, so a window typed in India time alarms at the right moment.
+  **Alarms and notices show the start in Manila time** (maintenance window notices, the "start passed" notice, the
+  temporary ownership notice, today's maintenance window pop-up — which now uses the Manila day). The case window shows
+  "Start in Manila time (alarms)" under the window. Windows saved before have no zone and are read as Eastern, as before.
+  Reports → Daily trend still counts windows per Eastern day (unchanged).
+- **Start time colour** (case table, case window, today's pop-up): red when the start has passed, yellow when it is
+  3 hours or less away, green when it is more than 3 hours away (closed and CSR only cases are not coloured).
+- **Clean-up** — the owner column no longer shows the 🛟 cover badge twice; removed the unused `coverAgent`, `mwSortKey`
+  and `tmpApprove`.
+- **Tests** — feature checks (cover to the coordinator on duty, absent cover, rotation, sort, Next Reminder date, CSR tag,
+  time zone conversion, colours); live tests updated: `live_cover_rotate`, `live_ownership_cover`, `live_dec3`,
+  `live_mw_reminders`, `live_mwday`. `tests/test_delta.py`: page size budget 820 KB (+5 KB for this update).
