@@ -17,8 +17,11 @@ const { chromium } = require('playwright'); const sleep = ms => new Promise(r =>
   await A.evaluate(() => { openSettings(); setTabTo('tools') }); await sleep(400);
   for (let k = 1; k <= 3; k++) {
     await A.evaluate(() => [...document.querySelectorAll('#set-body button')].find(x => /Add a tool/.test(x.textContent)).click()); await sleep(120);
-    const ins = await A.$$('#tl-editor input[oninput*="\'name\'"]'); await ins[ins.length - 1].fill(''); await ins[ins.length - 1].type('Tool ' + k, { delay: 15 });
-    const urls = await A.$$('#tl-editor input[oninput*="\'url\'"]'); await urls[urls.length - 1].fill('https://example.com/t' + k + '?id={ritm}');
+    // the last row's fields, looked up fresh (the panel may redraw just after "Add a tool", e.g. when the save comes back)
+    const last = async sel => { for (let t = 0; t < 20; t++) { const xs = await A.$$(sel); const x = xs[xs.length - 1]; if (x && await x.evaluate(e => e.isConnected).catch(() => false)) return x; await sleep(100) } throw new Error('field not found: ' + sel) };
+    const typeIn = async (sel, txt, slow) => { for (let t = 0; t < 3; t++) { try { const x = await last(sel); await x.fill(''); if (slow) await x.type(txt, { delay: 15 }); else await x.fill(txt); return } catch (e) { if (t === 2) throw e; await sleep(200) } } };
+    await typeIn('#tl-editor input[oninput*="\'name\'"]', 'Tool ' + k, true);
+    await typeIn('#tl-editor input[oninput*="\'url\'"]', 'https://example.com/t' + k + '?id={ritm}');
     // a copy from before these changes arrives (the echo that used to undo them)
     await A.evaluate(() => toolsSnap({ list: [], log: false, ts: Date.now() - 5000 }));
     await A.evaluate(() => { document.activeElement && document.activeElement.blur && document.activeElement.blur() });

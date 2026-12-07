@@ -1,6 +1,6 @@
 // Live (Dec 3): delete case (coordinator) reaches every screen and does not come back after a refresh; "Awaiting Closure
 // Confirmation" moves a case to its own tile on every screen and back to Active when the status changes; maintenance
-// windows are typed in EST again.
+// windows are typed in EST by default (Dec 7: a time zone can be chosen; EST stays the default).
 //   python3 tests/live_host.py . 8850 &   node tests/live_dec3.js 8850      (also with MONGO=1)
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 (async () => {
@@ -35,9 +35,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   check('... and on the other screen', (await until(C, () => isAwc(getCase('D3-AW')))) >= 0 && await inTile(C));
   await A2.evaluate(() => { cdSet('D3-AW', 'cstatus', 'Scheduled'); render() });
   check('... changing the status puts it back under Active on both screens', (await until(C, () => { const c = getCase('D3-AW'); return c && !isAwc(c) && c.cstatus === 'Scheduled' })) >= 0);
-  // maintenance windows are Eastern (EST) again
-  const r = await A2.evaluate(() => { openCaseModal('D3-TZ'); const t = Date.now() + 2 * 3600e3, d = toLIET(t); document.getElementById('mw-s').value = d; mwSave('D3-TZ'); const c = getCase('D3-TZ'); return { sel: !!document.getElementById('mw-z'), s: c.mw.s, want: fromLIET(d), stage: mwStage(mwStart(c), Date.now()) } });
-  check('a window is typed in EST (no time-zone list), saved as that Eastern moment, and its notice is due now (within 3 h)', !r.sel && r.s === r.want && r.stage === 'pre', r);
+  // maintenance windows: EST by default (Dec 7: time zone selector)
+  const r = await A2.evaluate(() => { openCaseModal('D3-TZ'); const sel0 = !!document.getElementById('mw-z'), t = Date.now() + 2 * 3600e3, d = toLIET(t); document.getElementById('mw-s').value = d; mwSave('D3-TZ'); const c = getCase('D3-TZ'); return { sel: sel0, z: c.mw.z, s: c.mw.s, want: fromLIET(d), stage: mwStage(mwStart(c), Date.now()) } });
+  check('a window typed with the default zone (EST) is saved as that Eastern moment, and its notice is due now (within 3 h)', r.sel && r.z === 'America/New_York' && r.s === r.want && r.stage === 'pre', r);
   check('... the other screen gets it', (await until(C, () => { const c = getCase('D3-TZ'); return c && c.mw && c.mw.s })) >= 0);
   check('no browser errors', !errs.length, errs);
   await b.close(); console.log(fails ? 'RESULT: FAIL (' + fails + ')' : 'RESULT: PASS'); process.exit(fails ? 1 : 0);

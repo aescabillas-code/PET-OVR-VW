@@ -1,5 +1,5 @@
 // Live (Dec 2): the one-time equal distribution runs once on the screen that runs the automatic assignments (saved in
-// config/own2, reaching the other screens); a case owner on PTO with a maintenance window today → an available agent (Dec 6; the coordinator on duty is notified)
+// config/own2, reaching the other screens); a case owner on PTO with a maintenance window today → the coordinator on duty (Dec 7)
 // gets the "Temporary ownership" notice (no approval, Dec 6) and presses OK (the other screen sees it); Reports → Maintenance window
 // calendar shows the count per day and the cases of a day.
 //   python3 tests/live_host.py . 8842 &   node tests/live_ownership_cover.js 8842 [screenshot-dir]
@@ -37,7 +37,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   w = await until(B, id => { const b = document.getElementById('tmp-pop'); return b && !b.classList.contains('hidden') && b.textContent.includes(id) }, cid, 120);
   check('the coordinator on duty gets the temporary ownership notice (owner on PTO, maintenance window today)', w >= 0, await B.evaluate(id => JSON.stringify(getCase(id).tmp || null), cid));
   const holder = await B.evaluate(id => (getCase(id).tmp || {}).n, cid);
-  check('... the case is temporarily with an available agent, not the coordinator on duty; no approval needed', ['Lv Amy', 'Lv Ben'].includes(holder) && await B.evaluate(id => { const c = getCase(id); return c.tmp.st === 'ok' && c.owner === 'Lv Pto' && c.log.some(l => l.action === 'Temporary ownership assigned' && /\(available agent\)/.test(l.details)) }, cid), await B.evaluate(id => JSON.stringify(getCase(id).tmp), cid));
+  check('... the case is temporarily with the coordinator on duty (never an agent); no approval needed', holder === 'Lv Coord' && await B.evaluate(id => { const c = getCase(id); return c.tmp.st === 'ok' && c.owner === 'Lv Pto' && c.log.some(l => l.action === 'Temporary ownership assigned' && /Lv Coord \(POC on duty\)/.test(l.details)) }, cid), await B.evaluate(id => JSON.stringify(getCase(id).tmp), cid));
   if (shots) await pb.screenshot({ path: shots + '/tmp_notice.png' });
   await B.evaluate(id => [...document.querySelectorAll('#tmp-pop button')].find(x => x.textContent.trim() === 'OK' && x.getAttribute('onclick').includes(id)).click(), cid); await sleep(500);
   check('... OK closes the notice (information only); the owner stays the case owner', await B.evaluate(id => { const c = getCase(id); return c.tmp && c.tmp.st === 'ok' && c.owner === 'Lv Pto' && !tmpList().some(x => x.id === id) }, cid));

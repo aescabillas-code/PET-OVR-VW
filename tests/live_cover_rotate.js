@@ -1,7 +1,7 @@
-// Live (Dec 4 / Dec 6): a temporarily reassigned case whose alarm was not acknowledged and updated moves, once the holder's
-// shift has ended, to an AVAILABLE AGENT (never the coordinator on duty), with no approval: the agent's screen gets a notice
-// and the alarm itself (acknowledge & document), the coordinator on duty's screen gets the notice too, and acknowledging +
-// setting the next alarm reaches the other screens at once.
+// Live (Dec 4 / Dec 7): a temporarily reassigned case whose alarm was not acknowledged and updated moves, once the holder's
+// shift has ended, to the COORDINATOR ON DUTY (Dec 7: the Dec 6 sharing out between available agents is reverted), with no
+// approval: the coordinator's screen gets a notice and the alarm itself (acknowledge & document), the available agent gets
+// nothing, and acknowledging + setting the next alarm reaches the other screens at once.
 //   python3 tests/live_host.py . 8851 &   node tests/live_cover_rotate.js 8851      (also with MONGO=1)
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 (async () => {
@@ -24,17 +24,17 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const [pc, C] = await open();
   await until(C, () => (COORDS || []).includes('Rc Cod') && STAFF.some(p => p.name === 'Rc Cod') && !!getCase('RC-1'));
   await C.evaluate(() => { const i = STAFF.findIndex(p => p.name === 'Rc Cod'); pickAgent(i); try { hideWelcome() } catch (e) {} });
-  const t1 = await until(A, () => { const c = getCase('RC-1'); return c && c.tmp && c.tmp.n === 'Rc Agent' });
-  check('the case moves to the available agent (the holder\'s shift ended, the alarm was not acknowledged), not to the coordinator on duty', t1 >= 0, await A.evaluate(() => ({ tmp: getCase('RC-1') && getCase('RC-1').tmp, staff: STAFF.map(p => p.name + ':' + p.status) })));
-  check('... no approval needed (taken at once), logged with the reason and who was notified', await A.evaluate(() => { const c = getCase('RC-1'); return c.tmp.st === 'ok' && c.log.some(l => l.action === 'Temporary ownership moved' && /not acknowledged and updated/.test(l.details) && /Rc Agent \(available agent\)/.test(l.details) && /Notified: Rc Agent and Rc Cod \(coordinator on duty\)/.test(l.details)) }));
-  check('... the agent gets the notice (information, OK)', (await until(A, () => !document.getElementById('tmp-pop').classList.contains('hidden') && /have this case temporarily/.test(document.getElementById('tmp-pop').innerHTML) && document.getElementById('tmp-pop').innerHTML.includes('RC-1'), null, 40)) >= 0);
-  check('... and the alarm itself (acknowledge & document)', (await until(A, () => remOpen && window._p && window._p.cid === 'RC-1' && window._p.mode === 'owner', null, 60)) >= 0, await A.evaluate(() => window._p));
-  check('the coordinator on duty gets the notice too, with no Approve button', (await until(C, () => { const h = document.getElementById('tmp-pop').innerHTML; return !document.getElementById('tmp-pop').classList.contains('hidden') && h.includes('RC-1') && h.includes('Temporarily with <b>Rc Agent</b>') && !h.includes('Approve') }, null, 60)) >= 0);
-  await A.evaluate(() => { document.getElementById('doc').value = 'Called the site, all good'; popComplete(); const c = getCase('RC-1'); c.items.push({ id: 'rb', text: 'Follow up', done: false, rem: { at: Date.now() + 36e5, text: 'Follow up', by: 'Rc Agent', setAt: Date.now() } }); queueSave(c); render(); tmpOk('RC-1') });
+  const t1 = await until(C, () => { const c = getCase('RC-1'); return c && c.tmp && c.tmp.n === 'Rc Cod' });
+  check('the case moves to the coordinator on duty (the holder\'s shift ended, the alarm was not acknowledged), not to an agent', t1 >= 0, await C.evaluate(() => ({ tmp: getCase('RC-1') && getCase('RC-1').tmp, staff: STAFF.map(p => p.name + ':' + p.status) })));
+  check('... no approval needed (taken at once), logged with the reason and who was notified', await C.evaluate(() => { const c = getCase('RC-1'); return c.tmp.st === 'ok' && c.log.some(l => l.action === 'Temporary ownership moved' && /not acknowledged and updated/.test(l.details) && /Rc Cod \(POC on duty\)/.test(l.details) && /Notified: Rc Cod\./.test(l.details)) }));
+  check('... the coordinator on duty gets the notice (information, OK, no Approve button)', (await until(C, () => { const h = document.getElementById('tmp-pop').innerHTML; return !document.getElementById('tmp-pop').classList.contains('hidden') && /have this case temporarily/.test(h) && h.includes('RC-1') && !h.includes('Approve') }, null, 60)) >= 0);
+  check('... and the alarm itself (acknowledge & document)', (await until(C, () => remOpen && window._p && window._p.cid === 'RC-1' && window._p.mode === 'owner', null, 60)) >= 0, await C.evaluate(() => window._p));
+  check('the available agent gets no notice and the case is not given to them', await A.evaluate(() => document.getElementById('tmp-pop').classList.contains('hidden') && getCase('RC-1').tmp.n === 'Rc Cod'));
+  await C.evaluate(() => { document.getElementById('doc').value = 'Called the site, all good'; popComplete(); const c = getCase('RC-1'); c.items.push({ id: 'rb', text: 'Follow up', done: false, rem: { at: Date.now() + 36e5, text: 'Follow up', by: 'Rc Cod', setAt: Date.now() } }); queueSave(c); render(); tmpOk('RC-1') });
   const t2 = await until(M, () => { const c = getCase('RC-1'); return c && c.items.find(i => i.id === 'ra').rem.done && c.items.some(i => i.id === 'rb' && i.rem && !i.rem.done) });
   check('acknowledged + next alarm set: on the manager\'s screen at once', t2 >= 0 && t2 < 5000, t2); console.log('   reached the other screen after ' + t2 + ' ms');
-  check('... no longer open: the case stays with the agent', await M.evaluate(() => coverOpenWhy(getCase('RC-1'), getCase('RC-1').tmp, Date.now()) === '' && getCase('RC-1').tmp.n === 'Rc Agent'));
-  check('... OK closed the agent\'s notice', await A.evaluate(() => document.getElementById('tmp-pop').classList.contains('hidden')));
+  check('... no longer open: the case stays with the coordinator on duty', await M.evaluate(() => coverOpenWhy(getCase('RC-1'), getCase('RC-1').tmp, Date.now()) === '' && getCase('RC-1').tmp.n === 'Rc Cod'));
+  check('... OK closed the coordinator\'s notice', await C.evaluate(() => document.getElementById('tmp-pop').classList.contains('hidden')));
   check('no browser errors', !errs.length, errs);
   await b.close(); console.log(fails ? 'RESULT: FAIL (' + fails + ')' : 'RESULT: PASS'); process.exit(fails ? 1 : 0);
 })();

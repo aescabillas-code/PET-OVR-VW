@@ -13,7 +13,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await M.evaluate(() => { const T = m => { m = ((m % 1440) + 1440) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0') }, nm = minOf(simNow()), n = Date.now();
     ME = { role: 'manager', name: 'Jeff Bote' }; applyMe(); lpHide(); try { hideWelcome() } catch (e) {} disAdd(mwDayKey());   // the manager's own pop-up comes later
     STAFF = [{ name: 'Md Ana', role: 'Support', start: T(nm - 60), end: T(nm + 400) }, { name: 'Md Ben', role: 'Support', start: T(nm - 60), end: T(nm + 400) }]; STAFF.forEach(p => { p.days = [1, 1, 1, 1, 1, 1, 1]; p.sch = mkSch(p) }); ensureMgrs(STAFF); STAFFLOADED = true; saveStaff(true, true);
-    const day = String(toLIET(n)).slice(0, 10), same = t => String(toLIET(t)).slice(0, 10) === day, t1 = same(n + 30 * 60000) ? n + 30 * 60000 : n - 30 * 60000;
+    const day = String(toLIZ(n, ALARM_TZ)).slice(0, 10), same = t => String(toLIZ(t, ALARM_TZ)).slice(0, 10) === day, t1 = same(n + 30 * 60000) ? n + 30 * 60000 : n - 30 * 60000;
     const mk = (id, own) => { const c = mkCase(id, own, { account: 'Store ' + id }); c.items = []; c.mw = { s: t1, e: null, tz: 'ET', by: 'System', ts: n }; CASES.unshift(c); queueSave(c) }; mk('MW-ANA', 'Md Ana'); mk('MW-BEN', 'Md Ben'); render() });
   await sleep(2500);
   const [pa, A] = await open();

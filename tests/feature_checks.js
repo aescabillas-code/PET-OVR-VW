@@ -699,7 +699,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
   await Q.run('initDb()'); await sleep(2500);
   check('a signed-in profile becomes coordinator when a manager assigns it', Q.run('ME.coord') === true && Q.run('isLead()') === true && Q.run('meKey()') === Q.run('ME.name'));
   P.run("ME={role:null,name:''}"); P.run("lpEnter('Karen Sabile')");
-  check('signing in as an assigned coordinator gives the coordinator role', P.run('ME.coord') === true && String(P.run('meLabel()')).startsWith('Coordinator'));
+  check('signing in as an assigned coordinator gives the coordinator role', P.run('ME.coord') === true && String(P.run('meLabel()')).startsWith('POC'));   // Dec 8: shown as POC
   P.run("ME={role:'manager',name:'Jose Teves'}"); P.run("toggleCoord('Karen Sabile',false)"); await sleep(3000);
   check('removing the coordinator role takes effect on the signed-in screen', Q.run('ME.coord') === false && Q.run('isLead()') === false);
   P.run("ME={role:'manager',name:'Jose Teves'}"); P.run("relSeat('Karen Sabile')"); await sleep(1500);
@@ -1828,7 +1828,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     // Nov 25 (22:50)
     const mwc = J(A.run(`JSON.stringify((()=>{const n=Date.now();return{a:mwCell({mw:{s:n,e:n+36e5},mwUp:[]}),b:mwCell({mw:{s:n},mwUp:[]}),c:mwCell({}),x:xdt(n)}})())`));
     check('cases table: maintenance window start and end shown beside Next Reminder', htmlSrc.includes('<th class="px-4 py-3 font-bold nw">Next Reminder</th><th class="px-4 py-3 font-bold nw">Maintenance Window</th>') && mwc.a.includes(mwc.x) && mwc.a.includes('End') && mwc.b.includes('not set') && mwc.c.includes('—'), JSON.stringify(mwc));
-    check('the maintenance window says to enter it in EST (Nov 27, 23:25); the checklist says alarms are in Manila time', htmlSrc.includes("Enter the maintenance window in <b>EST</b> (Eastern Time). It is shown and checked in Eastern Time.") && htmlSrc.includes('Checklist alarms and reminders are in <b>Manila time</b>.'));
+    check('the maintenance window says to choose its time zone (default EST; Dec 7) and that alarms use Manila time; the checklist says alarms are in Manila time', htmlSrc.includes("Choose the time zone the maintenance window is given in (default <b>EST</b>). The case shows it in that zone; alarms and notices use <b>Manila time</b>.") && htmlSrc.includes('Checklist alarms and reminders are in <b>Manila time</b>.'));
     A.run("window.__me2=ME;ME={role:'agent',name:'Haina Azuela'};applyMe();openSettings();setTabTo('rbuild')");
     check('the report builder is open to everyone (agents get it as its own tab)', A.run('setTab') === 'rbuild' && String(A.els['set-body'].innerHTML).includes('Report builder') && String(A.els['set-body'].innerHTML).includes('Download Excel') && String(A.els['set-tabs'].innerHTML).includes('Report builder'));
     {
@@ -1979,13 +1979,13 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
       check('... approval response time: average of the requests they answered during their duty (4 and 8 min → 6 min → 4)', c.duty.ans === 2 && Math.round(c.duty.resp / 6e4) === 6 && c.rt.resp === 4, c.duty);
       check('... requests handled on duty: 2 of the 3 made during the duty (one answered by someone else; the one before the duty not counted) → 1', c.duty.req === 3 && c.rt.hand === 1 && c.v.hand.includes('2 of 3'), c.v.hand);
       check('... hand-over queue care: reminders past due on queue cases during the duty only (1 of 2; agent-owned not counted → rating 4)', c.duty.hoq === 1 && c.rt.hoq === 4, c.duty);
-      check('... productivity compared with the coordinators\' average (not the agents\')', c.v.prod.includes("coordinators' avg 2.5") && c.rt.prod === 3, c.v.prod);
+      check('... productivity compared with the coordinators\' average (not the agents\')', c.v.prod.includes("POCs' avg 2.5") && c.rt.prod === 3, c.v.prod);
       check('... follow-through scored from 3 cases; below that it is left out (weight shared)', c.rt.rate === 5 && d.rt.rate === null && d.v.rate.includes('under 3 cases'));
       check('... a coordinator with no duty in the period has no duty ratings and needs 3 cases for a score', d.duty === null && d.rt.resp === null && d.rt.hoq === null && d.score === null);
       check('... overall score shown for the coordinator on duty', typeof c.score === 'number' && c.score >= 1 && c.score <= 5);
       const card = A.run("scCard(Object.assign(__R.find(x=>x.r.n==='Sc Cora'),{trend:[null,null,null,null]}))");
-      check('... the card says "Coordinator scorecard" and lists the coordinator KPIs', card.includes('Coordinator scorecard') && card.includes('Approval response time') && card.includes('Hand-over queue care'));
-      check('... the score guide and the Excel file include the coordinator table / sheet', htmlSrc.includes('${scTable(SCWC)}') && htmlSrc.includes("'Coordinator scorecard','PAT · Coordinator scorecard"));
+      check('... the card says "Coordinator scorecard" and lists the coordinator KPIs', card.includes('POC scorecard') && card.includes('Approval response time') && card.includes('Hand-over queue care'));
+      check('... the score guide and the Excel file include the coordinator table / sheet', htmlSrc.includes('${scTable(SCWC)}') && htmlSrc.includes("'POC scorecard','PAT · POC scorecard"));
       A.run("COORDS=__co;COD=__cod2;CASES.length=0;__scc.forEach(c=>CASES.push(c))");
       check('tool tiles: the original look, a little smaller (easy to click)', !htmlSrc.includes('.tl-tile{display:inline-grid') && htmlSrc.includes('.tl-tiles{grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:9px}') && htmlSrc.includes('.tl-tile .em{font-size:23px}'));
       check('the case window shows the owner\'s picture (initials when there is none)', htmlSrc.includes(`hasFace(c.owner)?welAvatar(c.owner).replace('class="wl-av"','class="wl-av av-o shrink-0"')`) && htmlSrc.includes('.wl-av.av-o{--d:3rem'));
@@ -2054,7 +2054,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('the coordinator on duty gets no cases', !A.run("pool().some(p=>p.name==='Cd Coord')") && A.run("coverFor(simNow(),null,undefined,true)") !== 'Cd Coord');
     A.run('render()');
     const al = String(A.els['agent-list'].innerHTML);
-    check('Agent Status shows the aux "Coordinator on duty" and who is on duty', al.includes('>Coordinator on duty</span>') && al.includes('🎧 Coordinator on duty:'));
+    check('Agent Status shows the aux "Coordinator on duty" and who is on duty', al.includes('>POC on duty</span>') && al.includes('🎧 POC on duty:'));
     A.run("ME={role:'agent',name:'Cd Coord',coord:true};applyMe()");
     check('the coordinator on duty gets every pop-up and alert', A.run('monitorAll()') === true);
     A.run("ME={role:'agent',name:'Cd Coord2',coord:true};applyMe()");
@@ -2106,7 +2106,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     const ag = (name, a, b, extra) => Object.assign({ name, role: 'Support', start: T(nowM + a), end: T(nowM + b), days: [1, 1, 1, 1, 1, 1, 1], status: 'available' }, extra || {});
     A.run('window.__ss=saveStatus;saveStatus=()=>{};STAFF=' + JSON.stringify([ag('Cd Amy', -200, 300, { coord: true }), ag('Cd Ben', -200, 300), ag('Cd Cy', -200, 300)]) + ';ensureMgrs(STAFF);STAFFLOADED=true;SIMON=false;ATT_OFF=true;COD={cur:null,hist:[]};ME={role:"manager",name:"Jeff Bote"};applyMe()');
     A.run("codSet('Cd Amy')");
-    check('the coordinator on duty is set to Unavailable · COD by itself', A.run("[pers('Cd Amy').status,pers('Cd Amy').reason,auxLabel(pers('Cd Amy'))].join('|')") === 'unavailable|COD|COD (coordinator on duty)');
+    check('the coordinator on duty is set to Unavailable · COD by itself', A.run("[pers('Cd Amy').status,pers('Cd Amy').reason,auxLabel(pers('Cd Amy'))].join('|')") === 'unavailable|COD|POC on duty');
     check('the coordinator on duty is never in the pool for new or moved cases', !A.run("pool().map(p=>p.name)").includes('Cd Amy'));
     check('even a screen that does not know about the duty leaves them out (aux COD)', A.run("(()=>{const c=COD;COD={cur:null,hist:[]};const r=pool().some(p=>p.name==='Cd Amy');COD=c;return r})()") === false);
     A.run("CASES.length=0;for(let i=0;i<6;i++)CASES.push(mkCase('CD-'+i,'Cd Ben',{}));balanceJoiners&&balanceJoiners(true)");
@@ -2413,8 +2413,8 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     const T = m => { m = ((m % 1440) + 1440) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
     const nowM = A.run('minOf(simNow())');
     const ag = (name, a, b, x) => Object.assign({ name, role: 'Support', start: T(nowM + a), end: T(nowM + b), days: [1, 1, 1, 1, 1, 1, 1], status: 'available' }, x || {});
-    A.run('window.__oS=STAFF;window.__oC=CASES.slice();window.__oCO=COORDS;window.__oCOD=COD;window.__oMe=ME;window.__oSu=SIM_USER;window.__oAb=absentNow');
-    A.run('STAFF=' + JSON.stringify([ag('Ow A', -60, 240), ag('Ow B', -60, 240), ag('Ow C', 300, 780), ag('Co One', -60, 240), ag('Co Two', 300, 780)]) + ';ensureMgrs(STAFF);STAFFLOADED=true;COORDS=["Co One","Co Two"];COD={cur:{n:"Co One",from:Date.now()-36e5},hist:[]};absentNow=()=>false;OWN_KEEP=true;CASES.length=0;RID++');
+    A.run('window.__oS=STAFF;window.__oC=CASES.slice();window.__oCO=COORDS;window.__oCOD=COD;window.__oMe=ME;window.__oSu=SIM_USER;window.__oAb=absentNow;window.__oIA=isAbsentNow');
+    A.run('STAFF=' + JSON.stringify([ag('Ow A', -60, 240), ag('Ow B', -60, 240), ag('Ow C', 300, 780), ag('Co One', -60, 240), ag('Co Two', 300, 780)]) + ';ensureMgrs(STAFF);STAFFLOADED=true;COORDS=["Co One","Co Two"];COD={cur:{n:"Co One",from:Date.now()-36e5},hist:[]};absentNow=()=>false;isAbsentNow=()=>false;OWN_KEEP=true;CASES.length=0;RID++');
     // (1) no hand-over: an agent whose shift ended keeps the case
     A.run(`(()=>{OWN2={done:true,round:3};STAFF.push(${JSON.stringify(ag('Ow Gone', -600, -60))});const c=mkCase('OW-0','Ow Gone',{});CASES.push(c);RID++;eosCheck()})()`);
     check('no more hand-over: a case stays with its owner after their shift ends (no hand-over queue)', A.run("getCase('OW-0').owner") === 'Ow Gone' && A.run("xferInfo()") === null, A.run("JSON.stringify([getCase('OW-0').owner,getCase('OW-0').log.map(l=>l.action+': '+l.details)])"));
@@ -2458,57 +2458,68 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
       const f=mkCase('PT-6','Ow P',{});f.items.push({id:'pf',text:'Call later',done:false,rem:{at:n+4*36e5,text:'Call later',by:'Ow P',setAt:n}});CASES.push(f);
       const e=mkCase('PT-5','Ow A',{});e.mw={s:n+60*60000,e:null,tz:'ET',by:'System',ts:n};CASES.push(e);[a,c,d,e].forEach(x=>x.items=[]);b.items=b.items.filter(i=>i.id==='pa');f.items=f.items.filter(i=>i.id==='pf');RID++;coverTick(n)})()`);
     const tm = id => J(A.run(`JSON.stringify(getCase('${id}').tmp||null)`));
-    check('owner on PTO + maintenance window within the day (Dec 6): temporarily to an available agent (never the coordinator on duty), no approval; owner unchanged', (t => t && t.n === 'Ow B' && t.st === 'ok' && t.kind === 'mw' && t.ntf)(tm('PT-1')) && A.run("getCase('PT-1').owner") === 'Ow P' && A.run("getCase('PT-1').log.some(l=>l.action==='Temporary ownership assigned'&&/Ow B \\(available agent\\)/.test(l.details)&&/Notified: Ow B and Co One \\(coordinator on duty\\)/.test(l.details))") === true, JSON.stringify([tm('PT-1'),A.run("JSON.stringify(getCase('PT-1').log.slice(-1))")]));
-    check('... shared out: the next one goes to the agent holding the fewest temporary cases (alarm → Ow A)', (t => t && t.n === 'Ow A' && t.kind === 'alarm' && t.st === 'ok')(tm('PT-2')), tm('PT-2'));
+    check('owner on PTO + maintenance window within the day (Dec 7): temporarily to the coordinator on duty only, no approval; owner unchanged', (t => t && t.n === 'Co One' && t.st === 'ok' && t.kind === 'mw' && t.ntf)(tm('PT-1')) && A.run("getCase('PT-1').owner") === 'Ow P' && A.run("getCase('PT-1').log.some(l=>l.action==='Temporary ownership assigned'&&/Co One \\(POC on duty\\)/.test(l.details)&&/Notified: Co One\\./.test(l.details)&&/Manila time/.test(l.details))") === true, JSON.stringify([tm('PT-1'),A.run("JSON.stringify(getCase('PT-1').log.slice(-1))")]));
+    check('... an alarm within the hour goes to the coordinator on duty too (never an agent)', (t => t && t.n === 'Co One' && t.kind === 'alarm' && t.st === 'ok')(tm('PT-2')) && !htmlSrc.includes('function coverAgent(') && !htmlSrc.includes("role:'available agent'"), tm('PT-2'));
     check('... not yet for a window more than 3 h 30 min away (8 h), nor an alarm more than 1 hour away', tm('PT-3') === null && tm('PT-6') === null, [tm('PT-3'), tm('PT-6')]);
-    check('... nothing for a window more than a day away, or when the owner is working', tm('PT-4') === null && tm('PT-5') === null);
-    A.run("ME={role:'agent',name:'Ow B'};SIM_USER='Ow B';applyMe();tmpRender()");
-    { const h = String(A.run("$('tmp-pop').innerHTML")); check('the agent gets a notice (information only, OK — no approval)', h.includes('Temporary ownership (') && h.includes('no approval needed') && h.includes("tmpOk('PT-1')") && !h.includes('Approve') && h.includes('have this case temporarily') && A.run("$('tmp-pop').classList.contains('hidden')") === false, h.slice(0, 300)); }
-    check('... and gets its alarms and maintenance window notices at once', A.run("coverMine(getCase('PT-1'))") === true && A.run("mwnList().some(c=>c.id==='PT-1')") === true && htmlSrc.includes("if(coverMine(c)&&!SIMON){remQueue.push"));
-    A.run("tmpOk('PT-1')");
-    check('... OK closes it for that person', A.run("tmpList().length") === 0 && A.run("$('tmp-pop').classList.contains('hidden')") === true);
+    check('... nothing for a window more than a day away, or when the owner is working', tm('PT-4') === null && tm('PT-5') === null, JSON.stringify([tm('PT-4'), tm('PT-5'), A.run("JSON.stringify(getCase('PT-5').log.slice(-2))"), A.run("JSON.stringify(pers('Ow A'))")]));
     A.run("ME={role:'agent',coord:true,name:'Co One'};SIM_USER='Co One';applyMe();tmpRender()");
-    { const h = String(A.run("$('tmp-pop').innerHTML")); check('the coordinator on duty is notified of every cover too (OK all)', A.run("tmpList().map(c=>c.id).sort().join()") === 'PT-1,PT-2' && h.includes('tmpOkAll()') && h.includes('Temporarily with <b>Ow B</b>'), h.slice(0, 300)); }
+    { const h = String(A.run("$('tmp-pop').innerHTML")); check('the coordinator on duty gets a notice for each cover (information only, OK all — no approval)', A.run("tmpList().map(c=>c.id).sort().join()") === 'PT-1,PT-2' && h.includes('Temporary ownership (') && h.includes('no approval needed') && h.includes('tmpOkAll()') && !h.includes('Approve') && h.includes('have this case temporarily') && A.run("$('tmp-pop').classList.contains('hidden')") === false, h.slice(0, 300)); }
+    check('... and gets its alarms and maintenance window notices at once', A.run("coverMine(getCase('PT-1'))") === true && A.run("mwnList().some(c=>c.id==='PT-1')") === true && htmlSrc.includes("if(coverMine(c)&&!SIMON){remQueue.push"));
     A.run("tmpOkAll()");
-    check('... OK all closes them', A.run("tmpList().length") === 0);
-    A.run("(()=>{const b=pers('Ow B');window.__ob=[b.start,b.end];const tt=m=>{m=((m%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};b.end=tt(minOf(simNow())+60);getCase('PT-1').mw.s=Date.now()+200*60000;RID++;coverTick(Date.now());b.start=__ob[0];b.end=__ob[1]})()");
-    check('... a window time outside that agent\'s shift moves the cover to an agent on shift then (no approval)', (t => t && t.n === 'Ow A' && t.prev === 'Ow B' && t.st === 'ok')(tm('PT-1')), tm('PT-1'));
-    check('... the case list and case window show the cover', A.run("coverBadge(getCase('PT-1'))").includes('🛟 Ow A'));
+    check('... OK all closes them for that person', A.run("tmpList().length") === 0 && A.run("$('tmp-pop').classList.contains('hidden')") === true);
+    A.run("ME={role:'manager',name:'Jeff Bote'};SIM_USER='Jeff Bote';applyMe()");
+    A.run("(()=>{const a=pers('Co One'),b=pers('Co Two');window.__oc=[a.start,a.end,b.start,b.end];const tt=m=>{m=((m%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};a.end=tt(minOf(simNow())+60);b.start=tt(minOf(simNow())+120);getCase('PT-1').mw.s=Date.now()+200*60000;RID++;coverTick(Date.now());a.start=__oc[0];a.end=__oc[1];b.start=__oc[2];b.end=__oc[3]})()");
+    check('... a window time outside that coordinator\'s shift moves the cover to the coordinator on duty then', (t => t && t.n === 'Co Two' && t.prev === 'Co One' && t.st === 'ok')(tm('PT-1')), tm('PT-1'));
+    check('... the case list and case window show the cover', A.run("coverBadge(getCase('PT-1'))").includes('🛟 Co Two'));
     A.run("(()=>{getCase('PT-3').mw.s=Date.now()+200*60000;getCase('PT-6').items[0].rem.at=Date.now()+50*60000;RID++;coverTick(Date.now())})()");
-    check('... reassigned once the window is 3 h 30 min away / the alarm 1 hour away', ['Ow A', 'Ow B'].includes((tm('PT-3') || {}).n) && ['Ow A', 'Ow B'].includes((tm('PT-6') || {}).n), [tm('PT-3'), tm('PT-6')]);
-    A.run("(()=>{const c=getCase('PT-2');c.tmp={n:'Co One',from:'Ow P',at:Date.now()-6e5,due:+c.tmp.due,kind:'alarm',st:'pend'};RID++;coverTick(Date.now())})()");
-    check('a cover still with the coordinator on duty (or waiting for approval, from before) goes to an available agent', (t => t && t.n !== 'Co One' && ['Ow A', 'Ow B'].includes(t.n) && t.st === 'ok')(tm('PT-2')), tm('PT-2'));
+    check('... reassigned once the window is 3 h 30 min away / the alarm 1 hour away', (tm('PT-3') || {}).n === 'Co One' && (tm('PT-6') || {}).n === 'Co One', [tm('PT-3'), tm('PT-6')]);
+    A.run("(()=>{const c=getCase('PT-2');c.tmp={n:'Ow B',from:'Ow P',at:Date.now()-6e5,due:+c.tmp.due,kind:'alarm',st:'pend'};RID++;coverTick(Date.now())})()");
+    check('a cover still with an agent (from the Dec 6 rule, or waiting for approval) goes to the coordinator on duty', (t => t && t.n === 'Co One' && t.prev === 'Ow B' && t.st === 'ok')(tm('PT-2')), tm('PT-2'));
     A.run(`(()=>{const p=pers('Ow P');p.msch={};RID++;coverTick(Date.now())})()`);
     check('owner on duty again: the case is back with them (cover ended, logged)', tm('PT-1') === null && tm('PT-2') === null && tm('PT-3') === null && A.run("getCase('PT-1').log.some(l=>l.action==='Temporary ownership ended')") === true && A.run("getCase('PT-1').owner") === 'Ow P');
-    // (3b) Dec 4 / Dec 6: an alarm not acknowledged and updated keeps the case moving to the next available agent (not the coordinator on duty) at each end of shift
+    // (3a) Dec 7: absent — still not logged in 5 minutes after the start of the shift: covered by the coordinator on duty; the log-in ends it
+    {
+      const r = J(A.run(`JSON.stringify((()=>{const n=Date.now(),out={},svIA=isAbsentNow,svA=absentNow;window.__abIn=false;
+        STAFF.push(${JSON.stringify(ag('Ow Ab', -10, 240))});STAFF.push(${JSON.stringify(ag('Ow Late', -3, 240))});
+        const ab=p=>!!p&&(p.name==='Ow Ab'||p.name==='Ow Late')&&!window.__abIn;isAbsentNow=(p)=>ab(p);absentNow=(p)=>ab(p);
+        const mk=(id,own,f)=>{const c=mkCase(id,own,{});c.items=[];f(c);CASES.push(c);return c};
+        mk('AB-1','Ow Ab',c=>c.items=[{id:'a1',text:'Call',done:false,rem:{at:n+30*60000,text:'Call',by:'Ow Ab',setAt:n}}]);
+        mk('AB-2','Ow Ab',c=>c.mw={s:n+120*60000,e:null,tz:'ET',z:'Asia/Kolkata',by:'System',ts:n});
+        mk('AB-3','Ow Ab',c=>{});
+        mk('AB-4','Ow Late',c=>c.items=[{id:'a4',text:'Call',done:false,rem:{at:n+30*60000,text:'Call',by:'Ow Late',setAt:n}}]);
+        RID++;OWN_T=0;coverTick(n);const g=id=>JSON.parse(JSON.stringify(getCase(id).tmp||null));
+        out.a1=g('AB-1');out.a2=g('AB-2');out.a3=g('AB-3');out.a4=g('AB-4');out.log=(getCase('AB-1').log.find(l=>l.action==='Temporary ownership assigned')||{}).details||'';
+        window.__abIn=true;RID++;coverTick(Date.now());out.b1=g('AB-1');out.b2=g('AB-2');out.end=(getCase('AB-1').log.find(l=>l.action==='Temporary ownership ended')||{}).details||'';
+        ['AB-1','AB-2','AB-3','AB-4'].forEach(id=>CASES.splice(CASES.indexOf(getCase(id)),1));STAFF=STAFF.filter(p=>p.name!=='Ow Ab'&&p.name!=='Ow Late');isAbsentNow=svIA;absentNow=svA;return out})())`));
+      check('absent (Dec 7): an owner still not logged in 5 minutes after the start of the shift — the alarm / maintenance window cases go to the coordinator on duty', r.a1 && r.a1.n === 'Co One' && r.a1.ab === 1 && r.a2 && r.a2.n === 'Co One' && r.a2.kind === 'mw' && /is absent \(not logged in 5 minutes after the start of the shift\)/.test(r.log) && /Co One \(POC on duty\)/.test(r.log), JSON.stringify(r));
+      check('... cases with nothing coming up stay; not before 5 minutes after the start of the shift', r.a3 === null && r.a4 === null, r);
+      check('... as soon as the owner logs in, the cases are no longer temporarily reassigned (logged)', r.b1 === null && r.b2 === null && /logged in: the case is back with Ow Ab/.test(r.end), r);
+    }
+    // (3b) Dec 4 / Dec 7: an alarm not acknowledged and updated keeps the case moving to the next coordinator on duty at each end of shift
     {
       const r = J(A.run(`JSON.stringify((()=>{const n=Date.now(),k=dkey(wall(n)),sv=STAFF.map(p=>Object.assign({},p)),svC=COORDS.slice(),svCod=JSON.parse(JSON.stringify(COD)),svNP=nextPop,out={};
         STAFF.push(${JSON.stringify(ag('Ag Old', -600, -60))});
-        const svIA=isAbsentNow;isAbsentNow=()=>false;STAFF.forEach(q=>{if(q.name==='Ow A'||q.name==='Ow B'){q.status='available';q.reason=''}});
+        const svIA=isAbsentNow;isAbsentNow=()=>false;
         const p=pers('Ow P');p.msch={};p.msch[k]='PTO';p.msch[dkey(wall(n+864e5))]='PTO';
         CASES.forEach(x=>{x.tmp=null});const c=mkCase('PT-R','Ow P',{});c.items=[{id:'ra',text:'Call the site',done:false,rem:{at:n-2*36e5,text:'Call the site',by:'Ow P',setAt:n-5*36e5}}];c.tmp={n:'Ag Old',from:'Ow P',at:n-3*36e5,due:n-2*36e5,kind:'alarm',st:'ok'};CASES.push(c);
         const T=()=>{OWN_T=0;RID++;coverTick(Date.now())},tm=()=>JSON.parse(JSON.stringify(c.tmp||null));
+        const tt=m=>{m=((m%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')},nmn=minOf(simNow()),c1=pers('Co One'),c2=pers('Co Two'),o1={s:c1.start,e:c1.end},o2={s:c2.start,e:c2.end};
         T();out.m1=tm();out.log1=c.log.filter(l=>l.action==='Temporary ownership moved').map(l=>l.details);
         T();out.m2=tm();
-        const tt=m=>{m=((m%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')},nmn=minOf(simNow()),X=pers(c.tmp.n),Y=pers(c.tmp.n==='Ow A'?'Ow B':'Ow A'),A1=Y,B1=X,oa={s:A1.start,e:A1.end},ob={s:B1.start,e:B1.end};out.X=X.name;out.Y=Y.name;
-        B1.start=tt(nmn-600);B1.end=tt(nmn-5);T();out.m3=tm();
-        // the agent now holding it gets the open alarm again (the real acknowledge alarm), once
-        nextPop=()=>{};ME={role:'agent',name:Y.name};SIM_USER=Y.name;applyMe();remQueue=[];remCheck();out.q1=remQueue.filter(q=>q.cid==='PT-R').map(q=>q.mode);remQueue=[];remCheck();out.q2=remQueue.filter(q=>q.cid==='PT-R').length;remQueue=[];nextPop=svNP;
-        // acknowledged and documented, but no next alarm yet: still open
-        c.items[0].rem.done={text:'Called',by:Y.name,at:Date.now()};c.items[0].done=true;out.why1=coverOpenWhy(c,c.tmp,Date.now());
-        A1.start=tt(nmn-600);A1.end=tt(nmn-5);B1.start=ob.s;B1.end=ob.e;T();out.m4=tm();
-        // nobody available: only then the coordinator on duty
-        B1.start=tt(nmn-600);B1.end=tt(nmn-5);out.fb=coverPick(c,Date.now(),Date.now(),X.name);T();out.stay=(c.tmp||{}).n;B1.start=ob.s;B1.end=ob.e;A1.start=oa.s;A1.end=oa.e;
-        // the next alarm is set: no longer open, the case stays where it is
-        c.items.push({id:'rb',text:'Follow up',done:false,rem:{at:Date.now()+36e5,text:'Follow up',by:X.name,setAt:Date.now()}});out.why2=coverOpenWhy(c,c.tmp,Date.now());const nb=c.log.filter(l=>l.action==='Temporary ownership moved').length;T();out.moves=c.log.filter(l=>l.action==='Temporary ownership moved').length-nb;out.m5=tm();
+        c2.start=tt(nmn-60);c2.end=tt(nmn+240);c1.start=tt(nmn-600);c1.end=tt(nmn-5);T();out.m3=tm();
+        nextPop=()=>{};ME={role:'agent',coord:true,name:'Co Two'};SIM_USER='Co Two';applyMe();remQueue=[];remCheck();out.q1=remQueue.filter(q=>q.cid==='PT-R').map(q=>q.mode);remQueue=[];remCheck();out.q2=remQueue.filter(q=>q.cid==='PT-R').length;remQueue=[];nextPop=svNP;
+        c.items[0].rem.done={text:'Called',by:'Co Two',at:Date.now()};c.items[0].done=true;out.why1=coverOpenWhy(c,c.tmp,Date.now());
+        c1.start=o1.s;c1.end=o1.e;c2.start=tt(nmn-600);c2.end=tt(nmn-5);T();out.m4=tm();
+        c.items.push({id:'rb',text:'Follow up',done:false,rem:{at:Date.now()+36e5,text:'Follow up',by:'Co One',setAt:Date.now()}});out.why2=coverOpenWhy(c,c.tmp,Date.now());const nb=c.log.filter(l=>l.action==='Temporary ownership moved').length;T();out.moves=c.log.filter(l=>l.action==='Temporary ownership moved').length-nb;out.m5=tm();
+        c2.start=o2.s;c2.end=o2.e;c.items.push({id:'rc',text:'Late',done:false,rem:{at:Date.now()-36e5,text:'Late',by:'Co One',setAt:Date.now()-2*36e5}});c.tmp={n:'Ow A',from:'Ow P',at:Date.now()-36e5,due:Date.now()-36e5,kind:'alarm',st:'ok'};T();out.m6=tm();
         CASES.splice(CASES.indexOf(c),1);isAbsentNow=svIA;STAFF=sv;COORDS=svC;COD=svCod;ME={role:'manager',name:'Jeff Bote'};SIM_USER='Jeff Bote';applyMe();return out})())`));
-      check('cover rule (Dec 4/6): an alarm not acknowledged and updated when the holder\'s shift ended moves the case to an available agent (not the coordinator on duty), no approval, logged with the reason', r.m1 && ['Ow A', 'Ow B'].includes(r.m1.n) && r.m1.prev === 'Ag Old' && r.m1.st === 'ok' && r.m1.rot === 1 && /not acknowledged and updated/.test(r.log1[0] || '') && (r.log1[0] || '').includes(r.m1.n + ' (available agent)') && (r.log1[0] || '').includes('Notified: ' + r.m1.n + ' and Co One (coordinator on duty)'), r);
-      check('... it stays with that agent while they are on shift', r.m2 && r.m2.n === r.X && r.m2.rot === 1, r.m2);
-      check('... at their end of shift it moves on to the next available agent, and so on', r.m3 && r.m3.n === r.Y && r.m3.prev === r.X && r.m3.rot === 2, r.m3);
-      check('... the agent now holding it gets the open alarm again (acknowledge alarm), only once', JSON.stringify(r.q1) === '["owner"]' && r.q2 === 0, r);
-      check('... acknowledged but no next alarm set: still moving at the end of shift', r.why1 === 'no next alarm has been set' && r.m4 && r.m4.n === r.X && r.m4.rot === 3, r);
-      check('... no agent available: it waits for the next available agent (never the coordinator on duty)', r.fb === null && r.stay === r.X, [r.fb, r.stay]);
-      check('... once the next alarm is set it stops moving', r.why2 === '' && r.moves === 0 && r.m5 && r.m5.n === r.X, r);
+      check('cover rule (Dec 4/7): an alarm not acknowledged and updated when the holder\'s shift ended moves the case to the coordinator on duty, no approval, logged with the reason', r.m1 && r.m1.n === 'Co One' && r.m1.prev === 'Ag Old' && r.m1.st === 'ok' && r.m1.rot === 1 && /not acknowledged and updated/.test(r.log1[0] || '') && (r.log1[0] || '').includes('Co One (POC on duty)') && /keeps moving to the next POC on duty/.test(r.log1[0] || ''), r);
+      check('... it stays with that coordinator while they are on shift', r.m2 && r.m2.n === 'Co One' && r.m2.rot === 1, r.m2);
+      check('... at their end of shift it moves on to the next coordinator on duty, and so on', r.m3 && r.m3.n === 'Co Two' && r.m3.prev === 'Co One' && r.m3.rot === 2, r.m3);
+      check('... the coordinator now holding it gets the open alarm again (acknowledge alarm), only once', JSON.stringify(r.q1) === '["owner"]' && r.q2 === 0, r);
+      check('... acknowledged but no next alarm set: still moving at the end of shift', r.why1 === 'no next alarm has been set' && r.m4 && r.m4.n === 'Co One' && r.m4.rot === 3, r);
+      check('... once the next alarm is set it stops moving', r.why2 === '' && r.moves === 0 && r.m5 && r.m5.n === 'Co One', r);
+      check('... an open alarm held by an agent (from the Dec 6 rule) moves to the coordinator on duty', r.m6 && r.m6.n === 'Co One' && r.m6.prev === 'Ow A', r.m6);
     }
     // (4) maintenance windows scheduled per day: Reports → Daily trend (table + Excel) and the Report builder (Dec 2, 02:40)
     A.run("ME={role:'manager',name:'Jeff Bote'};SIM_USER='Jeff Bote';applyMe();RID++");
@@ -2518,7 +2529,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('Daily trend table has "Maintenance windows (EST)" with the number of cases scheduled that day (case and owner in the tip)', dh.includes('Maintenance windows (EST)</th>') && new RegExp('title="[^"]*PT-3 — Ow P[^"]*">' + A.run("(mwDayMap()['" + key + "']||[]).length") + '</td>').test(dh) && !dh.includes('Maintenance window calendar'), dh.slice(dh.indexOf('Maintenance windows (EST)'), dh.indexOf('Maintenance windows (EST)') + 600));
     check('... and the Daily Excel report adds the count and the cases (owner)', htmlSrc.includes("'Maintenance windows scheduled (EST)','Cases with a maintenance window (owner)'"));
     check('Report builder: "Maintenance Window Date (EST)" and "Cases Scheduled That Day"', A.run("RF('mwDay').g(getCase('PT-3'))") === key && A.run("RF('mwDayN').g(getCase('PT-3'))") === A.run("(mwDayMap()['" + key + "']||[]).length") && A.run("(mwDayMap()['" + key + "']||[]).some(c=>c.id==='PT-3')") === true && A.run("RF('mwDayN').l") === 'Cases Scheduled That Day (maintenance windows)', A.run("JSON.stringify([RF('mwDay').g(getCase('PT-3')),RF('mwDayN').g(getCase('PT-3')),RF('mwDayN').l,'"+key+"',Object.keys(mwDayMap()).map(k=>k+':'+mwDayMap()[k].map(c=>c.id).join('/'))])"));
-    A.run("STAFF=__oS;CASES.length=0;__oC.forEach(c=>CASES.push(c));COORDS=__oCO;COD=__oCOD;ME=__oMe;SIM_USER=__oSu;absentNow=__oAb;applyMe();OWN_KEEP=false;OWN2_GOT=false;RPT.view='dash';Object.keys(ST).filter(k=>/^(OW|PT)-/.test(k)).forEach(k=>{clearTimeout(ST[k]);ST[k]=0;PEND.delete(k)});RID++");
+    A.run("STAFF=__oS;CASES.length=0;__oC.forEach(c=>CASES.push(c));COORDS=__oCO;COD=__oCOD;ME=__oMe;SIM_USER=__oSu;absentNow=__oAb;isAbsentNow=__oIA;applyMe();OWN_KEEP=false;OWN2_GOT=false;RPT.view='dash';Object.keys(ST).filter(k=>/^(OW|PT)-/.test(k)).forEach(k=>{clearTimeout(ST[k]);ST[k]=0;PEND.delete(k)});RID++");
   }
   // ---------- Dec 2 (05:00): a reminder that falls due while the case is temporarily with the coordinator counts for the coordinator ----------
   {
@@ -2606,26 +2617,25 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
   }
   // ---------- Dec 2 (06:20): the simulation shows the new alerts ----------
   {
-    check('simulation: maintenance window notice (before the start, then at the start) and a temporary ownership notice, with voice alerts; listed in the timeline', htmlSrc.includes('m.simMw=true') && htmlSrc.includes("st:'ok',ntf:1,sim:true") && htmlSrc.includes('temporary ownership notice for the agent and the coordinator on duty (🗣 voice alert)') && htmlSrc.includes('Manager/Coordinator mention (🗣 voice alert)') && A.run("String(mwnList+'').includes('c.simMw')") && A.run("String(tmpList+'').includes('t.sim')"));
+    check('simulation: maintenance window notice (before the start, then at the start) and a temporary ownership notice, with voice alerts; listed in the timeline', htmlSrc.includes('m.simMw=true') && htmlSrc.includes("st:'ok',ntf:1,sim:true") && htmlSrc.includes('temporary ownership notice for the coordinator on duty (🗣 voice alert)') && htmlSrc.includes('Manager/Coordinator mention (🗣 voice alert)') && A.run("String(mwnList+'').includes('c.simMw')") && A.run("String(tmpList+'').includes('t.sim')"));
   }
   // ---------- Dec 6 (17:44): active cases sorted by the nearest maintenance window start; today's maintenance window pop-up ----------
   {
     const r = J(A.run(`JSON.stringify((()=>{const keep=CASES.slice(),svME=ME,svSU=SIM_USER,svCod=JSON.parse(JSON.stringify(COD)),n=Date.now(),ag=['Md Ana','Md Ben','Md Cy'];CASES.length=0;
-      const day=String(toLIET(n)).slice(0,10),sameDay=t=>String(toLIET(t)).slice(0,10)===day,t1=sameDay(n+20*60000)?n+20*60000:n-40*60000,t2=sameDay(n+40*60000)?n+40*60000:n-20*60000;
+      const day=String(toLIZ(n,ALARM_TZ)).slice(0,10),sameDay=t=>String(toLIZ(t,ALARM_TZ)).slice(0,10)===day,t1=sameDay(n+20*60000)?n+20*60000:n-40*60000,t2=sameDay(n+40*60000)?n+40*60000:n-20*60000;
       const mk=(id,own,mw,rem)=>{const c=mkCase(id,own,{});c.items=rem?[{id:'r',text:'x',done:false,rem:{at:rem,text:'x',by:own,setAt:n}}]:[];c.mw=mw?{s:mw,e:null,tz:'ET',by:'System',ts:n}:null;c.ts=n-864e5;c.isNew=false;c.seen=true;CASES.push(c);return c};
       mk('SO-NONE',ag[0],0,n+5*60000);mk('SO-FAR',ag[0],n+30*36e5,n+6*60000);mk('SO-NEAR',ag[0],n+2*36e5,n+9*36e5);mk('SO-MID',ag[1],n+5*36e5,0);mk('SO-PAST',ag[1],n-36e5,0);
       const T1=mk('MD-OWN',ag[0],t1,0),T2=mk('MD-OTHER',ag[1],t2,0),T3=mk('MD-TMP',ag[2],t2,0);T3.tmp={n:ag[0],from:ag[2],at:n,due:t2,kind:'mw',st:'ok'};
-      const order=CASES.filter(c=>c.id.startsWith('SO-')).map(c=>({c,i:0,n:nextAt(c),...mwSortKey(c,n)})).sort((x,y)=>x.g-y.g||x.k-y.k||(x.n==null)-(y.n==null)||(x.n!=null&&y.n!=null&&x.n-y.n)).map(x=>x.c.id);
+      const svT=TAB,svD=DUEF,svM=MWF;TAB='active';DUEF=false;MWF=false;RID++;render0();const order=(LASTLIST||[]).filter(c=>c.id.startsWith('SO-')).map(c=>c.id);TAB=svT;DUEF=svD;MWF=svM;
       ME={role:'agent',name:ag[0]};SIM_USER=ag[0];COD={cur:{n:'Nobody Here',from:n},hist:[]};const agentL=mwDayList().map(c=>c.id);
       ME={role:'manager',name:'Jeff Bote'};SIM_USER='Jeff Bote';const mgrL=mwDayList().map(c=>c.id);
       ME={role:'agent',name:ag[1]};SIM_USER=ag[1];COD={cur:{n:ag[1],from:n},hist:[]};const codL=mwDayList().map(c=>c.id);
       CASES.length=0;keep.forEach(x=>CASES.push(x));ME=svME;SIM_USER=svSU;COD=svCod;return{order,agentL,mgrL,codL}})())`));
     const md = L => L.filter(x => x.startsWith('MD-')).sort();
-    check('active cases are sorted by the nearest maintenance window start (coming up first, then started; no window last, by reminder)', JSON.stringify(r.order) === '["SO-NEAR","SO-MID","SO-FAR","SO-PAST","SO-NONE"]', JSON.stringify(r.order));
-    check('the render uses that order (new cases still first)', htmlSrc.includes('...mwSortKey(c,Date.now())}))  .sort((x,y)=>isNew(y.c)-isNew(x.c)||(isNew(x.c)&&isNew(y.c)&&((y.c.ts||0)-(x.c.ts||0)))||x.g-y.g||x.k-y.k'));
+    check('active cases are sorted by the nearest due time again (Dec 7: the sort by maintenance window start is reverted; no reminder last)', JSON.stringify(r.order.filter(x => x !== 'SO-MID' && x !== 'SO-PAST')) === '["SO-NONE","SO-FAR","SO-NEAR"]' && r.order.indexOf('SO-NEAR') < r.order.indexOf('SO-MID') && !htmlSrc.includes('mwSortKey'), JSON.stringify(r.order));
     check("today's maintenance window pop-up: an agent sees only their own cases and the ones temporarily given to them", JSON.stringify(md(r.agentL)) === '["MD-OWN","MD-TMP"]', JSON.stringify(r));
     check('... managers and the coordinator on duty see every case with a window starting today (not other days)', JSON.stringify(md(r.mgrL)) === '["MD-OTHER","MD-OWN","MD-TMP"]' && JSON.stringify(md(r.codL)) === '["MD-OTHER","MD-OWN","MD-TMP"]' && !r.mgrL.includes('SO-FAR'), JSON.stringify(r));
-    check('... only Acknowledge closes it, shown after 10 seconds; once per person per day', htmlSrc.includes('const MWDAY_WAIT=10000') && htmlSrc.includes("function mwDayAck(){if(!MWDAY||Date.now()-MWDAY.t0<MWDAY_WAIT)return;disAdd(mwDayKey())") && htmlSrc.includes("const mwDayKey=()=>'MWDAY|'+akey(meKey())+'|'+String(toLIET(Date.now())).slice(0,10);"));
+    check('... only Acknowledge closes it, shown after 10 seconds; once per person per day', htmlSrc.includes('const MWDAY_WAIT=10000') && htmlSrc.includes("function mwDayAck(){if(!MWDAY||Date.now()-MWDAY.t0<MWDAY_WAIT)return;disAdd(mwDayKey())") && htmlSrc.includes("const mwDayKey=()=>'MWDAY|'+akey(meKey())+'|'+String(toLIZ(Date.now(),ALARM_TZ)).slice(0,10);"));
   }
   // ---------- Dec 6: Awaiting Closure Confirmation cases are not in the Maintenance Window Reminder / Due Reminders tiles ----------
   {
@@ -2783,12 +2793,35 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('a case with status "Awaiting Closure Confirmation" leaves Active Cases and shows under its own tile', JSON.stringify(r.act) === '["AW-1"]' && JSON.stringify(r.aw) === '["AW-2"]' && r.tile && r.st, JSON.stringify(r));
     check('... changing the status puts it back under Active Cases', JSON.stringify(r.aw2) === '[]' && JSON.stringify(r.act2) === '["AW-1","AW-2"]', JSON.stringify(r));
   }
-  // ---------- Dec 3 (23:39): maintenance windows are Eastern again (the time-zone list was taken out) ----------
+  // ---------- Dec 7: maintenance window time zone selector (default EST); the case shows the local time, alarms use Manila time ----------
   {
-    const r = J(A.run(`JSON.stringify((()=>{const keep=CASES.slice(),c=mkCase('TZ-1','Tz Ana',{});c.mw=null;CASES.push(c);openId='TZ-1';renderCase();const sel=/id="mw-z"|Time zone/.test(String(document.getElementById('case-body').innerHTML));const est=/Start <span[^>]*>EST<\\/span>/.test(String(document.getElementById('case-body').innerHTML));
-      document.getElementById('mw-s').value='2026-12-10T09:00';document.getElementById('mw-e').value='2026-12-10T11:00';mwSave('TZ-1');
-      const w=Object.assign({},c.mw),real=Date.UTC(2026,11,10,14,0);const txt=mwTxt(w);const st=mwStart(c);openId=null;CASES.length=0;keep.forEach(x=>CASES.push(x));return{sel,est,s:w.s,real,z:w.z,txt,st,zones:typeof MW_ZONES}})())`));
-    check('maintenance window: no time-zone list; the form is in EST and 09:00 is saved as 09:00 Eastern (14:00 UTC); alarms use that moment', !r.sel && r.est && r.s === r.real && r.st === r.real && r.z === undefined && /EST/.test(r.txt) && r.zones === 'undefined', JSON.stringify(r));
+    const r = J(A.run(`JSON.stringify((()=>{const keep=CASES.slice(),c=mkCase('TZ-1','Tz Ana',{});c.mw=null;CASES.push(c);openId='TZ-1';renderCase();const h=String(document.getElementById('case-body').innerHTML);
+      const sel=document.getElementById('mw-z'),opts=sel?[...sel.querySelectorAll?sel.querySelectorAll('option'):[]].map(o=>o.value):[],def=h.includes('<option value="America/New_York" selected>'),est=/Start <span[^>]*mwz-tag[^>]*>E[SD]T<.span>/.test(h);
+      const out={def,est,hasSel:!!sel,kol:h.includes('value="Asia/Kolkata"'),man:h.includes('value="Asia/Manila"'),lon:h.includes('value="Europe/London"')};
+      // 09:00 Eastern (no zone chosen): as before
+      document.getElementById('mw-s').value='2026-12-10T09:00';document.getElementById('mw-e').value='2026-12-10T11:00';mwSave('TZ-1');out.s1=c.mw.s;out.z1=c.mw.z;out.real1=Date.UTC(2026,11,10,14,0);
+      // 09:00 India time: saved as the real moment 03:30 UTC = 11:30 Manila
+      c.mw=null;renderCase();document.getElementById('mw-z').value='Asia/Kolkata';document.getElementById('mw-s').value='2026-12-10T09:00';document.getElementById('mw-e').value='2026-12-10T12:00';mwSave('TZ-1');
+      out.s2=c.mw.s;out.z2=c.mw.z;out.real2=Date.UTC(2026,11,10,3,30);out.txt=mwTxt(c.mw);out.cell=mwCell(c);out.alarm=mwAlarmTxt(c,mwStart(c));out.st=mwStart(c);
+      renderCase();const h2=String(document.getElementById('case-body').innerHTML);out.manilaLine=h2.includes('Start in Manila time (alarms)');
+      // update keeps the zone; edit can change it
+      const uf=mwUpdForm(c);out.updZ=uf.includes('<option value="Asia/Kolkata" selected>')?'Asia/Kolkata':'';out.updS=/id="mw-us"[^>]*value="2026-12-10T09:00"/.test(uf)?'2026-12-10T09:00':uf.slice(0,200);
+      openId=null;CASES.length=0;keep.forEach(x=>CASES.push(x));return out})())`));
+    check('maintenance window (Dec 7): a time zone selector on the form, Eastern (EST) by default, with every zone of Settings → Timezone', r.hasSel && r.def && r.est && r.kol && r.man && r.lon, JSON.stringify(r));
+    check('... nothing chosen: 09:00 is saved as 09:00 Eastern (14:00 UTC), as before', r.s1 === r.real1 && r.z1 === 'America/New_York', JSON.stringify(r));
+    check('... 09:00 India time is converted for the alarm: the real moment (03:30 UTC = 11:30 AM Manila); the zone is kept', r.s2 === r.real2 && r.st === r.real2 && r.z2 === 'Asia/Kolkata' && /11:30\sAM Manila time/.test(r.alarm), JSON.stringify(r));
+    check('... the record still shows the local time (case and table), with the Manila time for alarms beside it', /9:00\sAM GMT\+5:30/.test(r.txt) && r.cell.includes('2026-12-10 09:00 GMT+5:30') && r.manilaLine, JSON.stringify(r));
+    check('... updating the window starts from the same zone and local time', r.updZ === 'Asia/Kolkata' && r.updS === '2026-12-10T09:00', JSON.stringify(r));
+    const col = J(A.run(`JSON.stringify((()=>{const n=Date.now();return{past:mwColor(n-6e4,n),soon:mwColor(n+3*36e5,n),soon2:mwColor(n+36e5,n),far:mwColor(n+3*36e5+6e4,n)}})())`));
+    check('maintenance window start colour (Dec 7): red when passed, yellow when 3 hours or less, green when more than 3 hours', /red/.test(col.past) && /yellow/.test(col.soon) && /yellow/.test(col.soon2) && /emerald/.test(col.far), JSON.stringify(col));
+    const t2 = J(A.run(`JSON.stringify((()=>{const keep=CASES.slice(),n=Date.now(),a=(STAFF.find(p=>!isMgr(p))||{name:'X'}).name;CASES.length=0;const c=mkCase('NR-1',a,{csr:true});c.items=[{id:'r',text:'x',done:false,rem:{at:n+2*864e5,text:'x',by:a,setAt:n}}];c.isNew=false;c.seen=true;c.ts=n-864e5;CASES.push(c);
+      const svT=TAB;TAB='active';RID++;render0();const rows=String(document.getElementById('rows').innerHTML);TAB=svT;CASES.length=0;keep.forEach(x=>CASES.push(x));RID++;return{rows,md:fmtMD(n+2*864e5+SIM_OFFSET)}})())`));
+    check('Next Reminder shows the date and the time (Dec 7)', t2.rows.includes(t2.md) && /[A-Z][a-z]{2} \d{1,2}/.test(t2.md), t2.md);
+    check('case table: CSR only cases are marked "CSR only" (Dec 7)', t2.rows.includes('csr-tag') && t2.rows.includes('CSR only'), '');
+    { const vis = htmlSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/<style[^>]*>[\s\S]*?<\/style>/g, '').replace(/'Coordinator'|config\/coordinators|\|\|'coordinator'\)|coordinator\|POC|coordinator on duty\|POC on duty/g, '');
+      check('"coordinator" / "coordinator on duty" are shown as "POC" / "POC on duty" everywhere (Dec 8; old history still read)', !/[Cc]oordinator/.test(vis) && htmlSrc.includes('🎧 POC on duty:') && htmlSrc.includes("p.reason==='COD'?'POC on duty'") && htmlSrc.includes('(?:coordinator on duty|POC on duty|available agent)'), (vis.match(/.{30}[Cc]oordinator.{20}/) || [''])[0]); }
+    { const mc = J(A.run(`JSON.stringify((()=>{const n=Date.now(),a=mkCase('CS-1','X',{csr:true}),b=mkCase('CS-2','X',{});[a,b].forEach(c=>c.mw={s:n+36e5,e:null,tz:'ET',by:'System',ts:n});return{a:mwCell(a),b:mwCell(b),c:mwCell(mkCase('CS-3','X',{csr:true}))}})())`));
+      check('Maintenance Window column (Dec 8): a CSR only case shows "CSR only · no maintenance window", never a window; other cases unchanged', mc.a.includes('CSR only · no maintenance window') && !mc.a.includes('START') && !/Start/.test(mc.a) && mc.c.includes('CSR only · no maintenance window') && /Start/.test(mc.b) && !mc.b.includes('CSR only'), JSON.stringify(mc)); }
   }
 
   // ---------- Dec 2 (white screen): one case with a maintenance window date that cannot be shown no longer stops the page ----------
