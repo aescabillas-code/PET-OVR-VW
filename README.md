@@ -2157,3 +2157,15 @@ other screen).
 - **Tests** — feature checks (cover to the coordinator on duty, absent cover, rotation, sort, Next Reminder date, CSR tag,
   time zone conversion, colours); live tests updated: `live_cover_rotate`, `live_ownership_cover`, `live_dec3`,
   `live_mw_reminders`, `live_mwday`. `tests/test_delta.py`: page size budget 820 KB (+5 KB for this update).
+
+## Update — Dec 8, 2026 (02:40): CSR only in the maintenance window column; "POC" / "POC on duty"
+
+- **CSR only cases** show "🧾 CSR only · no maintenance window" in the case table's Maintenance Window column instead of a
+  window (they were already left out of the maintenance window tile and notices).
+- **"Coordinator" is now "POC" and "coordinator on duty" is "POC on duty"** everywhere on screen: Agent Status
+  ("🎧 POC on duty", the aux shows "POC on duty"), Settings → Profiles & POCs, the temporary ownership and transfer
+  notices and history, messages, reports (POC scorecard, also the Excel sheet). Display text only: the role, the
+  saved data (`config/coordinators`, the `COD` aux value) and permissions are unchanged, and older history that says
+  "coordinator on duty" is still read correctly (temporary ownership timeline, approval response time).
+- **Regression check** of the Dec 7 update: feature checks, server tests and every live two-screen test in both modes
+  (saving, realtime updates, attendance log-ins, alarms on checklist items, slow database).
