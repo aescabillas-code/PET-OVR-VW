@@ -2169,3 +2169,45 @@ other screen).
   "coordinator on duty" is still read correctly (temporary ownership timeline, approval response time).
 - **Regression check** of the Dec 7 update: feature checks, server tests and every live two-screen test in both modes
   (saving, realtime updates, attendance log-ins, alarms on checklist items, slow database).
+
+## Update — Dec 8, 2026 (05:16): an absent POC's temporarily reassigned cases go to the POC on duty
+
+- A POC who holds temporarily reassigned cases and is still not logged in (shown as absent in Agent Status) **5 minutes
+  after the start of their shift** no longer keeps them: **all** the cases temporarily with that POC — whether their alarm
+  is still open or not — are temporarily reassigned to the current POC on duty (no approval; the POC on duty gets the
+  notice; the case history says "<name> is absent (not logged in 5 minutes after the start of the shift): all the cases
+  temporarily with <name> are temporarily reassigned to <POC on duty> (POC on duty)").
+- If the absent POC is the POC on duty themselves, the cases go to another POC who is on shift and not absent (never to an
+  absent POC — this also applies to the covers for an absent or off owner).
+- Not before 5 minutes after the start of the shift; a POC who has logged in keeps their cases; when the case owner is
+  back on duty the cover simply ends, as before. Everything else about covers is unchanged.
+- Tests: feature checks (absent POC holder, nothing open, 3 minutes, POC on duty absent, logged in, owner back) and the new
+  live test `tests/live_poc_absent.js` (two screens, both modes; it fails on the previous version).
+
+## Update — Dec 9, 2026 (10:21): region follows the case; case table; On hold status; clickable all-data Excel
+
+- **Region follows the case from Dec 1, 2026.** A case's region is the time it was received (or, without a received time,
+  entered) in **Manila time**: **APJ 6 AM – 2 PM**, **EMEA 2 PM – 10 PM**, **AMS 10 PM – 6 AM** (`caseRegion`, `rgByTime`).
+  Its received count, the updates on it, its reminders and its SLA count for that region in the reports and the all-data
+  Excel ("Region (received by)" in All Cases). Cases received before Dec 1 keep the earlier rule (the region of the shift
+  the agent worked).
+- **Scorecard / Agent productivity:** an agent is listed under the region **most of their cases** came from in the period
+  and compared with each region's average by the cases they worked (the mixed benchmark already used for agents who worked
+  in two regions). Weekly trends follow the agent by name, so a region change does not break them.
+- **Case table:** Maintenance Window is the first column (with the colour bar and the transfer tick box); the Checklist
+  and Reminders columns are removed. **Next Reminder** is colour coded: **red** past due, **yellow** 1 hour or less to the
+  ETA, **green** more than 1 hour.
+- **New status "On hold • Awaiting new maintenance window"** (not for CSR only cases, which have their own statuses): the
+  case leaves the "maintenance window start passed" tile and gets no "Update the maintenance window" prompt until the
+  status is changed. It stays an active case; everything else (reminders, notices of a coming window) is unchanged.
+- **Download all data (Excel):**
+  - Every number in **Performance by Region** is clickable: it opens the cases behind it on the new **Details** sheet
+    (e.g. a day's "Cases received" for APJ lists those cases), with "◂ Back" to the number. Very large files leave the
+    oldest daily numbers unlinked so the file stays quick to open (their cases are still in All Cases).
+  - The **Summary graphs** are clickable (they open their details), and a "▸ Click to view" line under each graph links to
+    the cases behind it (received, closed, active at the end, SLA cases, on time, productivity) or the matching sheet.
+  - **Reminders acknowledged on time** (at or before the ETA — the opposite of a due miss) replace the due-miss count in
+    the Summary key figures and graphs, Performance by Region and Agent Full Numbers, with their own sheet
+    **Reminders On Time**. The Due Misses Report sheet, the in-app reports and the scorecard scoring are unchanged.
+- Tests: feature checks (region rule and boundaries, scorecard region, case table, colours, On hold, on-time reminders);
+  `tests/live_export_all.js` checks the clickable numbers and graphs and the new sheets.
