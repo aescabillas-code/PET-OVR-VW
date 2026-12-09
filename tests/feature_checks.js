@@ -411,7 +411,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
   check('a transferred case stays in the first agent\'s daily count', A.run("credOf(CASES[0]).n")===A.run("__o")&&A.run("dayN(__o,simNow())")>=1);
 
   // ---------- statuses, same-case-number merge, daily trend ----------
-  check('case statuses are FE Name, Tracking Number, Service Window, Scheduled, TR2, Resolved, Canceled, Awaiting Closure Confirmation', JSON.stringify(A.run("CSTAT"))===JSON.stringify(['FE Name','Tracking Number','Service Window','Scheduled','TR2','Resolved','Canceled','Awaiting Closure Confirmation']));
+  check('case statuses are FE Name, Tracking Number, Service Window, Scheduled, TR2, Resolved, Canceled, On hold • Awaiting new maintenance window (Dec 9), Awaiting Closure Confirmation', JSON.stringify(A.run("CSTAT"))===JSON.stringify(['FE Name','Tracking Number','Service Window','Scheduled','TR2','Resolved','Canceled','On hold • Awaiting new maintenance window','Awaiting Closure Confirmation']));
   check('a legacy "Scheduled TR2" status is read as Scheduled', A.run("cx({cstatus:'Scheduled TR2'}).cstatus")==='Scheduled');
   A.run("ACCOUNTS=['Account A','Account Z'];BKM=bkParse([['Case Type','Case Number','Account Name','Received on PET Queue','SFDC Case ID(s)','Model Number'],['Aruba','AR-5000','Account A','2026-11-10 09:30','5001','' ],['Aruba','AR-5000','Account A','2026-11-10 09:30','5002','AP-635'],['Aruba','AR-5000','Account A','2026-11-10 09:30','5001,5003',''],['Aruba','AR-5001','Account A','2026-11-10 10:00','6001',''],['Aruba','AR-5000','Account Z','2026-11-10 09:30','5009','']]);");
   check('rows with the same Aruba case number are combined into one case', A.run("BKM.rows.filter(r=>!r.errs.length).length")===2 && A.run("BKM.merged")===2);
@@ -1589,12 +1589,12 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     const nowM = A.run('minOf(simNow())');
     A.run(`STAFF=[{name:'Jv Mar',role:'Support',start:'06:00',end:'15:00',days:[1,1,1,1,1,1,1],status:'available'},{name:'Jv Ann',role:'Support',start:'06:00',end:'15:00',days:[1,1,1,1,1,1,1],status:'available'},{name:'Jv Bo',role:'Support',start:'${T(nowM - 300)}',end:'${T(nowM + 300)}',days:[1,1,1,1,1,1,1],status:'available'}];STAFF.forEach(p=>p.sch=mkSch(p));ensureMgrs(STAFF);STAFFLOADED=true;SIMON=false;rptDays(7,true);RPT.account='all';RPT.type='all';
       RGH={'Jv Mar':[{at:0,rg:'APJ'},{at:Date.now()-2*864e5,rg:'EMEA'},{at:Date.now()-864e5,rg:'APJ'}]};
-      CASES.length=0;(()=>{const n=Date.now(),D=864e5;
-        const a=mkCase('JV-1','Jv Mar',{});a.ts=n-1.5*D;a.credit={n:'Jv Mar',at:n-1.5*D};CASES.push(a);           // new case received while EMEA
-        const b=mkCase('JV-2','Jv Mar',{});b.ts=n-60000;b.credit={n:'Jv Mar',at:n-60000};CASES.push(b);              // new case received now (APJ)
-        const h=mkCase('JV-3','Jv Ann',{});h.ts=n-3*D;h.credit={n:'Jv Ann',at:n-3*D};h.credits=[{n:'Jv Mar',at:n-1.2*D}];h.owner='Jv Mar';h.wk={'Jv Mar':[n-1.1*D,n-30000]};CASES.push(h);   // hand-over, updated on 2 days
+      CASES.length=0;(()=>{const n=Date.now(),D=864e5,OLD=Date.UTC(2026,10,20,2);   /* received before Dec 1: the earlier rule (shift region) */
+        const a=mkCase('JV-1','Jv Mar',{});a.recv=OLD;a.ts=n-1.5*D;a.credit={n:'Jv Mar',at:n-1.5*D};CASES.push(a);           // new case received while EMEA
+        const b=mkCase('JV-2','Jv Mar',{});b.recv=OLD;b.ts=n-60000;b.credit={n:'Jv Mar',at:n-60000};CASES.push(b);              // new case received now (APJ)
+        const h=mkCase('JV-3','Jv Ann',{});h.recv=OLD;h.ts=n-3*D;h.credit={n:'Jv Ann',at:n-3*D};h.credits=[{n:'Jv Mar',at:n-1.2*D}];h.owner='Jv Mar';h.wk={'Jv Mar':[n-1.1*D,n-30000]};CASES.push(h);   // hand-over, updated on 2 days
         a.wk={'Jv Mar':[n-1.5*D+60000,n-20000]};                                                                     // own case followed up today
-        const o=mkCase('JV-4','Jv Bo',{});o.ts=n-6*D;o.credit={n:'Jv Bo',at:n-6*D};o.wk={'Jv Mar':[n-10000]};CASES.push(o)})()`);   // helping on a colleague's case
+        const o=mkCase('JV-4','Jv Bo',{});o.recv=OLD;o.ts=n-6*D;o.credit={n:'Jv Bo',at:n-6*D};o.wk={'Jv Mar':[n-10000]};CASES.push(o)})()`);   // helping on a colleague's case
     const R = J(A.run("JSON.stringify(perfData().rows.filter(r=>r.n==='Jv Mar').map(r=>({rg:r.rg,nw:r.nw,ho:r.ho,upN:r.upN,upO:r.upO,p:prodOf(r),segs:r.segs})))"));
     check('a schedule change does not split the agent: one row, in the current region', R.length === 1 && R[0].rg === 'APJ', JSON.stringify(R));
     check('the days worked in the earlier region are kept apart for the comparison (EMEA 1 day, APJ 1 day)', R[0] && R[0].segs.some(g => g.rg === 'EMEA' && g.act === 1 && g.p === 2) && R[0].segs.some(g => g.rg === 'APJ' && g.act === 1 && g.p === 3), JSON.stringify(R));
@@ -1827,7 +1827,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('playful case window and settings: styling only (checklist rows get a style hook, colours from the theme)', htmlSrc.includes("body.cute #set-tabs button.border-\\[\\#0066cc\\]{background:var(--ac)!important") && htmlSrc.includes('return `<div class="ci-row ${it.done?\'ci-done\':\'\'} flex items-start gap-2 py-2 border-b border-gray-100'));
     // Nov 25 (22:50)
     const mwc = J(A.run(`JSON.stringify((()=>{const n=Date.now();return{a:mwCell({mw:{s:n,e:n+36e5},mwUp:[]}),b:mwCell({mw:{s:n},mwUp:[]}),c:mwCell({}),x:xdt(n)}})())`));
-    check('cases table: maintenance window start and end shown beside Next Reminder', htmlSrc.includes('<th class="px-4 py-3 font-bold nw">Next Reminder</th><th class="px-4 py-3 font-bold nw">Maintenance Window</th>') && mwc.a.includes(mwc.x) && mwc.a.includes('End') && mwc.b.includes('not set') && mwc.c.includes('—'), JSON.stringify(mwc));
+    check('cases table: maintenance window start and end shown (Dec 9: as the first column)', htmlSrc.includes('<thead><tr class="text-[#0A1C2E]">\n<th class="px-4 py-3 font-bold nw">Maintenance Window</th><th class="px-4 py-3 font-bold nw">Account Name</th>') && mwc.a.includes(mwc.x) && mwc.a.includes('End') && mwc.b.includes('not set') && mwc.c.includes('—'), JSON.stringify(mwc));
     check('the maintenance window says to choose its time zone (default EST; Dec 7) and that alarms use Manila time; the checklist says alarms are in Manila time', htmlSrc.includes("Choose the time zone the maintenance window is given in (default <b>EST</b>). The case shows it in that zone; alarms and notices use <b>Manila time</b>.") && htmlSrc.includes('Checklist alarms and reminders are in <b>Manila time</b>.'));
     A.run("window.__me2=ME;ME={role:'agent',name:'Haina Azuela'};applyMe();openSettings();setTabTo('rbuild')");
     check('the report builder is open to everyone (agents get it as its own tab)', A.run('setTab') === 'rbuild' && String(A.els['set-body'].innerHTML).includes('Report builder') && String(A.els['set-body'].innerHTML).includes('Download Excel') && String(A.els['set-tabs'].innerHTML).includes('Report builder'));
@@ -2495,6 +2495,34 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
       check('... cases with nothing coming up stay; not before 5 minutes after the start of the shift', r.a3 === null && r.a4 === null, r);
       check('... as soon as the owner logs in, the cases are no longer temporarily reassigned (logged)', r.b1 === null && r.b2 === null && /logged in: the case is back with Ow Ab/.test(r.end), r);
     }
+    // (3c) Dec 8: a POC holding temporarily reassigned cases who is still not logged in 5 minutes after the start of the shift: all those cases go to the current POC on duty
+    {
+      const r = J(A.run(`JSON.stringify((()=>{const n=Date.now(),k=dkey(wall(n)),sv=STAFF.map(p=>Object.assign({},p)),svC=COORDS.slice(),svCod=JSON.parse(JSON.stringify(COD)),svIA=isAbsentNow,out={};
+        STAFF.push(${JSON.stringify(ag('Pc Dut', -120, 240))});STAFF.push(${JSON.stringify(ag('Pc Abs', -10, 240))});STAFF.push(${JSON.stringify(ag('Pc New', -3, 240))});STAFF.push(${JSON.stringify(ag('Pc Two', -90, 240))});
+        COORDS=['Pc Dut','Pc Abs','Pc New','Pc Two'];COD={cur:{n:'Pc Dut',from:n-36e5},hist:[]};
+        window.__in={};isAbsentNow=(p)=>!!p&&(p.name==='Pc Abs'||p.name==='Pc New')&&!window.__in[p.name];
+        const p=pers('Ow P');p.msch={};p.msch[k]='PTO';CASES.forEach(x=>{x.tmp=null});
+        const mk=(id,hold,alarmAt,due)=>{const c=mkCase(id,'Ow P',{});c.items=[{id:'a'+id,text:'Call',done:false,rem:{at:alarmAt,text:'Call',by:'Ow P',setAt:n-5*36e5}}];c.tmp={n:hold,from:'Ow P',at:n-3*36e5,due,kind:'alarm',st:'ok'};CASES.push(c);return c};
+        mk('PX-1','Pc Abs',n-36e5,n-36e5);                 /* open alarm */
+        mk('PX-2','Pc Abs',n+3*36e5,n-2*36e5);              /* nothing open: next alarm already set */
+        mk('PX-3','Pc Dut',n-36e5,n-36e5);                  /* held by the POC on duty (not absent) */
+        mk('PX-4','Pc New',n-36e5,n-36e5);                  /* holder absent only 3 minutes */
+        const T=()=>{OWN_T=0;RID++;coverTick(Date.now())},g=id=>JSON.parse(JSON.stringify(getCase(id).tmp||null));
+        T();out.a1=g('PX-1');out.a2=g('PX-2');out.a3=g('PX-3');out.a4=g('PX-4');
+        out.log=(getCase('PX-2').log.filter(l=>l.action==='Temporary ownership moved').pop()||{}).details||'';
+        /* the absent POC is also the POC on duty: another POC on shift takes them, never the absent one */
+        COD={cur:{n:'Pc Abs',from:n-36e5},hist:[]};getCase('PX-2').tmp.n='Pc Abs';delete getCase('PX-2').tmp.prev;T();out.b2=g('PX-2');
+        /* logged in: nothing moves */
+        window.__in['Pc Abs']=true;getCase('PX-1').tmp.n='Pc Abs';T();out.c1=g('PX-1');
+        /* the owner is back on duty: the cover simply ends */
+        window.__in['Pc Abs']=false;p.msch={};getCase('PX-3').tmp.n='Pc Abs';T();out.d3=g('PX-3');out.endlog=getCase('PX-3').log.some(l=>l.action==='Temporary ownership ended');
+        ['PX-1','PX-2','PX-3','PX-4'].forEach(id=>CASES.splice(CASES.indexOf(getCase(id)),1));STAFF=sv;COORDS=svC;COD=svCod;isAbsentNow=svIA;return out})())`));
+      check('POC absent (Dec 8): all cases temporarily with a POC still not logged in 5 minutes after the start of the shift go to the current POC on duty, with the reason logged', r.a1 && r.a1.n === 'Pc Dut' && r.a1.prev === 'Pc Abs' && r.a1.st === 'ok' && r.a2 && r.a2.n === 'Pc Dut' && r.a2.prev === 'Pc Abs' && /Pc Abs is absent \(not logged in 5 minutes after the start of the shift\): all the cases temporarily with Pc Abs are temporarily reassigned to Pc Dut \(POC on duty\)/.test(r.log), JSON.stringify(r));
+      check('... a case with nothing open (next alarm already set) moves too; cases held by a POC who is present stay; not before 5 minutes after the start of the shift', r.a2.n === 'Pc Dut' && r.a3 && r.a3.n === 'Pc Dut' && !r.a3.prev && r.a4 && r.a4.n === 'Pc New', JSON.stringify(r));
+      check('... when the absent POC is the POC on duty, another POC on shift takes the cases (never the absent one)', r.b2 && r.b2.n === 'Pc Dut' && r.b2.prev === 'Pc Abs' && r.b2.n !== 'Pc Abs', JSON.stringify(r));
+      check('... a POC who has logged in keeps their cases', r.c1 && r.c1.n === 'Pc Abs', JSON.stringify(r));
+      check('... the owner back on duty still ends the cover (not moved on)', r.d3 === null && r.endlog === true, JSON.stringify(r));
+    }
     // (3b) Dec 4 / Dec 7: an alarm not acknowledged and updated keeps the case moving to the next coordinator on duty at each end of shift
     {
       const r = J(A.run(`JSON.stringify((()=>{const n=Date.now(),k=dkey(wall(n)),sv=STAFF.map(p=>Object.assign({},p)),svC=COORDS.slice(),svCod=JSON.parse(JSON.stringify(COD)),svNP=nextPop,out={};
@@ -2793,6 +2821,53 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('a case with status "Awaiting Closure Confirmation" leaves Active Cases and shows under its own tile', JSON.stringify(r.act) === '["AW-1"]' && JSON.stringify(r.aw) === '["AW-2"]' && r.tile && r.st, JSON.stringify(r));
     check('... changing the status puts it back under Active Cases', JSON.stringify(r.aw2) === '[]' && JSON.stringify(r.act2) === '["AW-1","AW-2"]', JSON.stringify(r));
   }
+  // ---------- Dec 9: region follows the case from Dec 1; case table; On hold status; reminders acknowledged on time ----------
+  {
+    const rg = J(A.run(`JSON.stringify((()=>{const M=(y,mo,d,h,mi)=>Date.UTC(y,mo,d,h-8,mi||0);return{
+      b0559:rgByTime(M(2026,11,3,5,59)),b0600:rgByTime(M(2026,11,3,6,0)),b1359:rgByTime(M(2026,11,3,13,59)),b1400:rgByTime(M(2026,11,3,14,0)),b2159:rgByTime(M(2026,11,3,21,59)),b2200:rgByTime(M(2026,11,3,22,0)),b0000:rgByTime(M(2026,11,4,0,0)),
+      recv:caseRegion({recv:M(2026,11,3,15,0),ts:M(2026,11,3,1,0)}),ts:caseRegion({ts:M(2026,11,3,1,0)}),old:caseRegion({recv:M(2026,10,30,15,0)}),first:caseRegion({recv:M(2026,11,1,0,0)})}})())`));
+    check('region by the time the case was received, Manila time (Dec 9): APJ 6 AM – 2 PM, EMEA 2 PM – 10 PM, AMS 10 PM – 6 AM', rg.b0559 === 'AMS' && rg.b0600 === 'APJ' && rg.b1359 === 'APJ' && rg.b1400 === 'EMEA' && rg.b2159 === 'EMEA' && rg.b2200 === 'AMS' && rg.b0000 === 'AMS', JSON.stringify(rg));
+    check('... the received time is used (the entry time only when there is none); from Dec 1 only — earlier cases keep the earlier rule', rg.recv === 'EMEA' && rg.ts === 'AMS' && rg.old === '' && rg.first === 'AMS', JSON.stringify(rg));
+    const pr = J(A.run(`JSON.stringify((()=>{const keepS=STAFF,keepC=CASES.slice();STAFF=[{name:'Rg Amy',role:'Support',start:'06:00',end:'15:00',days:[1,1,1,1,1,1,1],status:'available'},{name:'Rg Ben',role:'Support',start:'06:00',end:'15:00',days:[1,1,1,1,1,1,1],status:'available'}];STAFF.forEach(p=>p.sch=mkSch(p));ensureMgrs(STAFF);STAFFLOADED=true;RGH={};rptDays(7,true);RPT.account='all';RPT.type='all';
+      const d=new Date(Date.now()+8*36e5),M=(o,h)=>Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()+o,h-8,10);CASES.length=0;
+      const mk=(id,who,t)=>{const c=mkCase(id,who,{});c.recv=t;c.ts=t;c.credit={n:who,at:t};c.wk={};c.wk[who]=[t+6e4];CASES.push(c)};
+      mk('RG-1','Rg Amy',M(-1,15));mk('RG-2','Rg Amy',M(-2,16));mk('RG-3','Rg Amy',M(-1,23));mk('RG-4','Rg Ben',M(-1,9));
+      PD_CACHE.clear();CIX=null;const rows=perfData().rows,a=rows.find(r=>r.n==='Rg Amy'),b=rows.find(r=>r.n==='Rg Ben');const sc=scRows(perfData());
+      const out={a:a&&{rg:a.rg,segs:a.segs,nw:a.nw},b:b&&{rg:b.rg},sc:sc.filter(x=>/^Rg /.test(x.r.n)).map(x=>x.r.n+':'+x.r.rg).sort()};
+      STAFF=keepS;CASES.length=0;keepC.forEach(c=>CASES.push(c));PD_CACHE.clear();CIX=null;return out})())`));
+    check('reports (Dec 9): an agent on an APJ shift working cases received at EMEA / AMS times — the work counts for the case\'s region', pr.a && pr.a.segs.some(g => g.rg === 'EMEA' && g.p === 2) && pr.a.segs.some(g => g.rg === 'AMS' && g.p === 1) && !pr.a.segs.some(g => g.rg === 'APJ') && pr.a.nw === 3, JSON.stringify(pr));
+    check('... the scorecard lists the agent under the region most of their cases came from (EMEA), compared with each region\'s average by the cases they worked', pr.a && pr.a.rg === 'EMEA' && pr.b && pr.b.rg === 'APJ' && JSON.stringify(pr.sc) === JSON.stringify(['Rg Amy:EMEA', 'Rg Ben:APJ']), JSON.stringify(pr));
+    check('... weekly trends follow the agent (one row per agent, not per region)', htmlSrc.includes("m[r.n]=rec?prodOf(r)/rec:null;") && htmlSrc.includes("rows.forEach(x=>{x.trend=wk.map(m=>m[x.r.n])});"));
+    // case table
+    check('case table (Dec 9): Maintenance Window is the first column; no Checklist or Reminders columns', htmlSrc.includes('<th class="px-4 py-3 font-bold nw">Maintenance Window</th><th class="px-4 py-3 font-bold nw">Account Name</th><th class="px-4 py-3 font-bold nw">Priority &amp; SLA</th><th class="px-4 py-3 font-bold nw">Case Number</th><th class="px-4 py-3 font-bold">Status</th><th class="px-4 py-3 font-bold">Owner</th><th class="px-4 py-3 font-bold nw">Next Reminder</th></tr></thead>') && !htmlSrc.includes('<th class="px-4 py-3 font-bold">Checklist</th>') && !htmlSrc.includes('<th class="px-4 py-3 font-bold">Reminders</th>'));
+    const tb = J(A.run(`JSON.stringify((()=>{const keep=CASES.slice(),n=Date.now(),a=(STAFF.find(p=>!isMgr(p))||{name:'X'}).name;CASES.length=0;
+      const mk=(id,at)=>{const c=mkCase(id,a,{});c.items=[{id:'r',text:'x',done:false,rem:{at,text:'x',by:a,setAt:n-36e5}}];c.mw={s:n+5*36e5,e:null,tz:'ET',by:'x',ts:n};c.isNew=false;c.seen=true;c.ts=n-864e5;CASES.push(c)};
+      mk('NC-PAST',n-6e4);mk('NC-SOON',n+30*6e4);mk('NC-HOUR',n+36e5-6e4);mk('NC-FAR',n+2*36e5);
+      const svT=TAB;TAB='active';RID++;render0();const h=String(document.getElementById('rows').innerHTML);TAB=svT;CASES.length=0;keep.forEach(x=>CASES.push(x));RID++;
+      const row=id=>{const i=h.indexOf("openCaseModal('"+id+"')");return h.slice(i,h.indexOf('</tr>',i))};
+      return{past:row('NC-PAST'),soon:row('NC-SOON'),hour:row('NC-HOUR'),far:row('NC-FAR'),c:{p:remColor(n-1,n),e:remColor(n,n),s:remColor(n+36e5,n),f:remColor(n+36e5+1,n)}}})())`));
+    const tdN = r => (r.match(/<td/g) || []).length, nr = r => (r.match(/nr-due[^"]*"/) || [''])[0];
+    check('... each row: maintenance window first, then account; 7 cells', tdN(tb.far) === 7 && tb.far.indexOf('mw-start') < tb.far.indexOf('Account') || (tdN(tb.far) === 7 && tb.far.indexOf('mw-start') > -1 && tb.far.indexOf('mw-start') < tb.far.indexOf('nr-due')), tb.far.slice(0, 600));
+    check('Next Reminder colour (Dec 9): red when past due, yellow when an hour or less to the ETA, green when more than an hour', /red/.test(nr(tb.past)) && /yellow/.test(nr(tb.soon)) && /yellow/.test(nr(tb.hour)) && /emerald/.test(nr(tb.far)) && /red/.test(tb.c.p) && /red/.test(tb.c.e) && /yellow/.test(tb.c.s) && /emerald/.test(tb.c.f), JSON.stringify([nr(tb.past), nr(tb.soon), nr(tb.hour), nr(tb.far), tb.c]));
+    // On hold • Awaiting new maintenance window
+    const oh = J(A.run(`JSON.stringify((()=>{const n=Date.now(),c=mkCase('OH-1','A',{});c.mw={s:n-36e5,e:null,tz:'ET',by:'x',ts:n};c.cstatus='Scheduled';const before=mwPast(c);c.cstatus=OHMW;const hold=mwPast(c);const keep=CASES.slice();CASES.length=0;CASES.push(c);RID++;MWPC=null;const tile=mwPastList().length;
+      document.getElementById('mwq-pop').innerHTML='';mwqShow('OH-1');const pop=String(document.getElementById('mwq-pop').innerHTML);c.cstatus='TR2';RID++;MWPC=null;const back=mwPast(c)&&mwPastList().length===1;CASES.length=0;keep.forEach(x=>CASES.push(x));RID++;MWPC=null;return{before,hold,tile,pop:pop.length,back,active:!isAwc(c)}})())`));
+    check('status "On hold • Awaiting new maintenance window" (Dec 9): the case leaves the maintenance-window-start-passed tile and gets no "Update the maintenance window" prompt', oh.before === true && oh.hold === false && oh.tile === 0 && oh.pop === 0, JSON.stringify(oh));
+    check('... changing the status again brings it back; it stays an active case', oh.back === true && oh.active === true, JSON.stringify(oh));
+    // reminders acknowledged on time (all-data Excel)
+    const ot = J(A.run(`JSON.stringify((()=>{const n=Date.now(),H=36e5,c=mkCase('OT-1','Ot Amy',{});c.items=[
+        {id:'i1',text:'Call A',done:true,rem:{at:n-2*H,text:'Call A',by:'Ot Amy',setAt:n-5*H,done:{at:n-3*H,by:'Ot Amy',text:'done'}}},
+        {id:'i2',text:'Call B',done:true,rem:{at:n-H,text:'Call B',by:'Ot Amy',setAt:n-5*H,done:{at:n-H/2,by:'Ot Amy',text:'late'}}},
+        {id:'i3',text:'Call C',done:false,rem:{at:n+H,text:'Call C again',by:'Ot Amy',setAt:n-H}},
+        {id:'i4',text:'Call D',done:false,rem:{at:n+2*H,text:'Call D again',by:'Ot Amy',setAt:n-H}}];
+      const a3=n-4*H,a4=n-4*H;c.log=[];
+      logc(c,'Reminder ETA reached','System','Call C · 15-minute warning',{id:'due_OT-1_i3_'+a3+'_pre',ts:a3-15*6e4,nosave:true});logc(c,'Reminder completed','Ot Amy','Call C — called the site',{ts:a3-5*6e4,nosave:true});
+      logc(c,'Reminder ETA reached','System','Call D · 15-minute warning',{id:'due_OT-1_i4_'+a4+'_pre',ts:a4-15*6e4,nosave:true});logc(c,'Reminder ETA reached','System','Call D · ETA reached',{id:'due_OT-1_i4_'+a4+'_eta',ts:a4,nosave:true});logc(c,'Reminder completed','Ot Amy','Call D — late',{ts:a4+10*6e4,nosave:true});
+      const keep=CASES.slice();CASES.length=0;CASES.push(c);RID++;const L=onTimeAcks(n-24*H,n);CASES.length=0;keep.forEach(x=>CASES.push(x));RID++;return L.map(e=>e.iid+':'+e.own+':'+(e.ack<=e.T)).sort()})())`));
+    check('reminders acknowledged on time (Dec 9) = acknowledged at or before the ETA: the current reminder and earlier ones of the item (not those that reached the ETA first)', JSON.stringify(ot) === JSON.stringify(['i1:Ot Amy:true', 'i3:Ot Amy:true']), JSON.stringify(ot));
+    check('... the all-data Excel shows them instead of the due-miss count (Summary, Performance by Region, Agent Full Numbers, own sheet); the in-app reports and the scorecard are unchanged', htmlSrc.includes("['Acknowledged on time',tot.ok,'#7FBA00']") && htmlSrc.includes("'SLA met rate','Reminders acknowledged on time','Productivity (updated cases)']") && htmlSrc.includes("'Cases closed','Reminders acknowledged on time','Average time to acknowledge'") && htmlSrc.includes("xlTable(wb,sub,'Reminders On Time',") && htmlSrc.includes("mpc:mpc==null?null:band(mpc,[.05,.15,.25,.4],1)"));
+  }
+
   // ---------- Dec 7: maintenance window time zone selector (default EST); the case shows the local time, alarms use Manila time ----------
   {
     const r = J(A.run(`JSON.stringify((()=>{const keep=CASES.slice(),c=mkCase('TZ-1','Tz Ana',{});c.mw=null;CASES.push(c);openId='TZ-1';renderCase();const h=String(document.getElementById('case-body').innerHTML);

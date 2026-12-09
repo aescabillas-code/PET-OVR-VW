@@ -15,7 +15,7 @@ WS.prototype.getRow=function(r){return this.rows[r]||(this.rows[r]=new Row(this,
 WS.prototype.getCell=function(r,c){return this.getRow(r).getCell(c)};
 WS.prototype.getColumn=function(i){return this._cols[i]||(this._cols[i]={width:10})};
 WS.prototype.mergeCells=function(){this.merges.push([].slice.call(arguments))};
-WS.prototype.addImage=function(){this.images++};
+WS.prototype.addImage=function(id,o){this.images++;(this.imgLinks=this.imgLinks||[]).push(o&&o.hyperlinks?o.hyperlinks.hyperlink:'')};
 Object.defineProperty(WS.prototype,'columns',{set(v){this._keys=v.map(x=>x.key);const r=this.getRow(1);v.forEach((x,i)=>{r.getCell(i+1).value=x.header});this.n=1},get(){return this._keys}});
 WS.prototype.addRow=function(o){const r=this.getRow(++this.n);(this._keys||[]).forEach((k,i)=>{r.getCell(i+1).value=o[k]});return r};
 WS.prototype.eachRow=function(cb){Object.keys(this.rows).sort((a,b)=>a-b).forEach(k=>cb(this.rows[k],+k))};
@@ -34,6 +34,7 @@ window.ExcelJS={Workbook:function(){const wb={sheets:[],addWorksheet(n){const w=
       if (i % 2 === 0) { c.closed = true; c.closedAt = c.recv + (5 + i) * H; c.closedBy = c.owner; c.sla = i % 4 === 0 ? { met: true, who: '', other: '' } : { met: false, who: i % 3 ? 'Customer' : 'Other', other: i % 3 ? '' : 'Road closed' }; logc(c, 'Case closed', c.owner, 'closed', { ts: c.closedAt, nosave: true }) }
       if (i % 3 === 0) { c.orders = [{ id: 'o1', tid: 'T' + i + 'A', label: 'Replace PSU', by: 'Jeff Bote', at: '' }, { id: 'o2', tid: 'T' + i + 'B', label: 'Replace fan', by: 'Jeff Bote', at: '' }] }
       if (i % 4 === 1) { c.revisit = { cause: 'DOA', causeOther: '', tid: 'RV' + i, doc: 'Part dead on arrival', by: 'Jeff Bote', at: '' }; c.rvMore = [{ id: 'r2', cause: 'Customer', causeOther: '', tid: 'RV' + i + 'b', doc: 'No access', by: 'Jeff Bote', at: '' }] }
+      if (i === 3 || i === 5) { const at = c.recv + 2 * H; c.items = [{ id: 'r' + i, text: 'Call the site', done: true, rem: { at, text: 'Call the site', by: c.owner, setAt: c.recv, done: { at: i === 3 ? at - 30 * 60000 : at + 30 * 60000, by: c.owner, text: 'done' } } }] }
       CASES.push(c); queueSave(c) }
     for (let i = 0; i < 300; i++) { const c = mkCase('XB-' + i, ag[i % ag.length], { account: 'Bulk ' + i }); c.recv = now - (i % 60) * 24 * H; c.ts = c.recv; for (let k = 0; k < 8; k++) logc(c, 'Note', c.owner, 'x'.repeat(60), { ts: c.recv + k * H, nosave: true }); CASES.push(c); queueSave(c) }
     render() });
@@ -47,19 +48,20 @@ window.ExcelJS={Workbook:function(){const wb={sheets:[],addWorksheet(n){const w=
   const t0 = Date.now(); await A.evaluate(async () => { await exportAll() }); const took = Date.now() - t0; console.log('export took ' + took + ' ms (312 cases, ~2,500 history lines; Excel writing itself is stubbed here)');
   await sleep(500);
   const res = await A.evaluate(() => { const wb = window.__xl.books[window.__xl.books.length - 1]; if (!wb) return null; const grid = ws => { const out = {}; Object.keys(ws.rows).forEach(r => { Object.keys(ws.rows[r].cells).forEach(c => { const v = ws.rows[r].cells[c].value; out[r + ':' + c] = v instanceof Date ? 'D:' + v.toISOString() : v }) }); return out };
-    return { names: wb.sheets.map(s => s.name), saved: window.__xl.saved.slice(), sheets: Object.fromEntries(wb.sheets.map(s => [s.name, { g: grid(s), images: s.images, af: !!s.autoFilter, rows: Object.keys(s.rows).length }])) } });
+    return { names: wb.sheets.map(s => s.name), saved: window.__xl.saved.slice(), sheets: Object.fromEntries(wb.sheets.map(s => [s.name, { g: grid(s), images: s.images, imgLinks: s.imgLinks || [], af: !!s.autoFilter, rows: Object.keys(s.rows).length }])) } });
   check('the workbook is built and saved', res && res.saved.some(n => /^PAT_All_Data_\d{4}-\d{2}-\d{2}\.xlsx$/.test(n)), res && res.saved);
-  const want = ['Summary', 'Performance by Region', 'All Cases', 'Case History', 'SLA Report', 'Work Orders and Revisits', 'Agent Attendance', 'Agent Full Numbers', 'Due Misses Report', 'Monthly Scorecard'];
-  check('sheets in order, complete names: Summary, Performance by Region, All Cases, Case History, SLA Report, Work Orders and Revisits, Attendance, Full Numbers, Due Misses, Scorecard; no raw data', JSON.stringify(res.names) === JSON.stringify(want), res.names);
+  const want = ['Summary', 'Performance by Region', 'All Cases', 'Case History', 'SLA Report', 'Work Orders and Revisits', 'Agent Attendance', 'Agent Full Numbers', 'Reminders On Time', 'Due Misses Report', 'Monthly Scorecard', 'Details'];
+  check('sheets in order, complete names: Summary, Performance by Region, All Cases, Case History, SLA Report, Work Orders and Revisits, Attendance, Full Numbers, Reminders On Time (Dec 9), Due Misses, Scorecard, Details (Dec 9); no raw data', JSON.stringify(res.names) === JSON.stringify(want), res.names);
   { const W = res.sheets['Work Orders and Revisits'].g, wv = Object.values(W).map(String);
     check('Work Orders and Revisits: cases with several Task IDs and revisits with their reasons', W['4:6'] === 'Case closure date' && W['4:7'] === 'Number of Task IDs' && W['4:11'] === 'Revisit reasons' && wv.includes('XA-0') && wv.includes('XA-1') && wv.some(v => v.includes('#1 DOA') && v.includes('#2 Customer')) && wv.some(v => v.includes('T0A — Replace PSU')) && !wv.includes('XB-5'));
   }
   check('the download takes a reasonable time', took < 60000, took);
-  const S = res.sheets.Summary, vals = Object.values(S.g).map(String);
-  check('Summary: graphs only — title, view line and section titles, no table', vals.includes('PAT · All Data — Summary Dashboard') && vals.length <= 10 && !S.af && !vals.includes('Cases received') && vals.some(v => v.startsWith('View: ') && v.includes('day by day')), vals);
+  const S = res.sheets.Summary, sv = Object.values(S.g), vals = sv.filter(v => typeof v === 'string' && v !== '▸ Click to view:').map(String), sl = sv.filter(v => v && typeof v === 'object' && v.formula);
+  check('Summary: graphs only — title, view line and section titles, no table (plus the "Click to view" links, Dec 9)', vals.includes('PAT · All Data — Summary Dashboard') && vals.length <= 10 && !S.af && !vals.includes('Cases received') && vals.some(v => v.startsWith('View: ') && v.includes('day by day')), vals);
   check('... 10 graphs: key figures, cases, SLA, SLA reasons, due misses, productivity, performance by region, agents, revisit reasons, several Task IDs', S.images === 10, S.images);
-  check('... sections for cases / SLA, reasons / due misses, productivity / region, agents, revisits / work orders', ['Cases and SLA', 'SLA missed reasons and due misses', 'Productivity and performance by region', 'Agent productivity and due misses', 'Revisits and cases with several Task IDs (work orders)'].every(x => vals.includes(x)), vals);
-  const R = res.sheets['Performance by Region'].g, rv2 = Object.values(R).map(String);
+  check('... sections for cases / SLA, reasons / reminders acknowledged on time, productivity / region, agents, revisits / work orders', ['Cases and SLA', 'SLA missed reasons and reminders acknowledged on time', 'Productivity and performance by region', 'Agent productivity and reminders acknowledged on time', 'Revisits and cases with several Task IDs (work orders)'].every(x => vals.includes(x)), vals);
+  check('... every graph is clickable (Dec 9): it links to its details, and a "Click to view" line under it links to the cases behind it', S.imgLinks.length === 10 && S.imgLinks.every(h => /^#'(Details|Performance by Region|SLA Report|Reminders On Time|Agent Full Numbers|Work Orders and Revisits)'!A\d+$/.test(h)) && sl.length >= 15 && sl.every(v => /^HYPERLINK\("#'[^']+'!A\d+","▸ /.test(v.formula)) && sl.some(v => v.result === '▸ Received') && sl.some(v => v.result === '▸ On time'), [S.imgLinks, sl.slice(0, 4)]);
+  const R = res.sheets['Performance by Region'].g, rv2 = Object.values(R).map(v => v && typeof v === 'object' && 'result' in v ? String(v.result) : String(v));
   check('Performance by Region: its own tab with separate Monthly, Weekly and Daily tables', rv2.some(v => v.startsWith('Monthly view')) && rv2.some(v => v.startsWith('Weekly view')) && rv2.some(v => v.startsWith('Daily view')) && rv2.filter(v => v === 'Cases received').length === 3 && rv2.includes('All regions') && rv2.includes('SLA met rate'));
   const AC = res.sheets['All Cases'].g;
   check('All Cases: every case with its fields', Object.values(AC).filter(v => /^XA-\d+$/.test(String(v))).length >= 12 && String(AC['4:1']) === 'Case ID');
@@ -73,6 +75,20 @@ window.ExcelJS={Workbook:function(){const wb={sheets:[],addWorksheet(n){const w=
   check('Agent Attendance: name, date, logged-in time, status (Present / Late / Absent) only', JSON.stringify([1, 2, 3, 4].map(c => AT['4:' + c])) === JSON.stringify(['Name', 'Date', 'Logged-in time', 'Status']) && Object.values(AT).every(v => typeof v !== 'string' || !/^(On time|Absent \(schedule\))$/.test(v)));
   const FN = res.sheets['Agent Full Numbers'].g;
   check('Agent Full Numbers: the full numbers per agent, month by month', FN['4:1'] === 'Month' && FN['4:3'] === 'Agent' && FN['4:8'] === 'Productivity (updated cases)' && FN['4:9'] === 'Follow-through');
+  check('Agent Full Numbers (Dec 9): reminders acknowledged on time instead of due misses', FN['4:16'] === 'Reminders acknowledged on time', FN['4:16']);
+  const OTS = res.sheets['Reminders On Time'].g;
+  check('Reminders On Time (Dec 9): every reminder acknowledged at or before its ETA, who it counts for', OTS['4:1'] === 'ETA (due date and time)' && OTS['4:8'] === 'Counted for' && OTS['4:12'] === 'Acknowledged before the ETA by' && Object.values(OTS).includes('XA-3') && !Object.values(OTS).includes('XA-5'), [OTS['4:1'], OTS['4:8'], OTS['4:12']]);
+  { // Dec 9: click a number in Performance by Region → the cases behind it in Details (and back)
+    const D = res.sheets.Details.g, H = Object.keys(R).filter(k => R[k] && typeof R[k] === 'object' && R[k].formula);
+    check('Performance by Region (Dec 9): the column is "Reminders acknowledged on time"; the numbers are links to the Details sheet', rv2.includes('Reminders acknowledged on time') && !rv2.includes('Due misses') && H.length > 20 && H.every(k => /^HYPERLINK\("#'Details'!A\d+",/.test(R[k].formula)), H.slice(0, 3).map(k => R[k]));
+    const k0 = H.find(k => k.endsWith(':3') && /^\d{4}-\d{2}-\d{2}$/.test(String(R[k.split(':')[0] + ':1'])) && R[k.split(':')[0] + ':2'] !== 'All regions'), rr = k0 && k0.split(':')[0], day = rr && R[rr + ':1'], reg = rr && R[rr + ':2'], n = k0 && R[k0].result, tr = k0 && +/A(\d+)"/.exec(R[k0].formula)[1];
+    const title = tr && String(D[tr + ':1']), ids = []; if (tr) for (let i = tr + 2; i < tr + 2 + n; i++) ids.push(D[i + ':1']);
+    const back = tr && D[tr + ':8'];
+    check('... e.g. a day\'s "Cases received" for a region opens that day\'s cases of that region (title, column names, one row per case)', title && title === 'Daily · ' + day + ' · ' + reg + ' · Cases received — ' + n && D[(tr + 1) + ':1'] === 'Case ID' && ids.length === n && ids.every(x => /^X[AB]-\d+$/.test(String(x))) && D[(tr + 2 + n) + ':1'] === undefined, { k0, day, reg, n, title, ids: ids.slice(0, 5) });
+    check('... and "◂ Back" returns to that number', back && back.formula === 'HYPERLINK("#\'Performance by Region\'!C' + rr + '","◂ Back")', back);
+    const recIds = await A.evaluate(([day, reg]) => CASES.filter(c => /^X[AB]-/.test(c.id) && dkey(wall(+c.recv)) === day && (caseRegion(c) || reg) === reg).map(c => c.id).sort(), [day, reg]);
+    check('... the listed cases are exactly the ones received that day in that region', JSON.stringify(ids.slice().sort()) === JSON.stringify(recIds), { ids, recIds });
+  }
   const DM = res.sheets['Due Misses Report'].g;
   check('Due Misses Report: who it counts for and why', DM['4:8'] === 'Counted for' && DM['4:10'] === 'Why it counts for them');
   const MS = res.sheets['Monthly Scorecard'].g;

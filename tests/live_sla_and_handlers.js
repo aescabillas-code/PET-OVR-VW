@@ -19,10 +19,10 @@ const { chromium } = require('playwright'); const sleep = ms => new Promise(r =>
   await A.evaluate(() => addCase()); await sleep(700);
   check('the new case has the 4hr CTR SLA', await A.evaluate(() => (getCase('SLA-LIVE-1') || {}).slaT) === '4H');
   await A.evaluate(() => { hide('case-modal'); openId = null; render() }); await sleep(300);
-  const hdr = await A.evaluate(() => [...document.querySelectorAll('#cases-scroll thead th')].map(t => t.textContent.trim()).slice(0, 3).join('|'));
-  check('Priority & SLA column right after Account Name', hdr === 'Account Name|Priority & SLA|Case Number', hdr);
+  const hdr = await A.evaluate(() => [...document.querySelectorAll('#cases-scroll thead th')].map(t => t.textContent.trim()).slice(0, 4).join('|'));   // Dec 9: Maintenance Window is the first column
+  check('Priority & SLA column right after Account Name (Maintenance Window first, Dec 9)', hdr === 'Maintenance Window|Account Name|Priority & SLA|Case Number', hdr);
   const row = await A.evaluate(() => { const tr = [...document.querySelectorAll('#rows tr')].find(r => r.textContent.includes('SLA-LIVE-1')); return tr ? [...tr.children].map(td => td.textContent.trim()) : [] });
-  check('the row shows Standard and ⚡ 4hr CTR there, and the status cell no longer shows the priority', /Standard/.test(row[1] || '') && /4hr CTR/.test(row[1] || '') && !/Standard|High priority/.test(row[3] || ''), row);
+  check('the row shows Standard and ⚡ 4hr CTR there, and the status cell no longer shows the priority', /Standard/.test(row[2] || '') && /4hr CTR/.test(row[2] || '') && !/Standard|High priority/.test(row[4] || ''), row);
   if (shots) await pa.screenshot({ path: shots + '/case_list.png' });
   // realtime: B sees the SLA
   let w = -1; for (let i = 0; i < 40; i++) { if (await B.evaluate(() => (getCase('SLA-LIVE-1') || {}).slaT === '4H')) { w = i * 250; break } await sleep(250) }
