@@ -32,6 +32,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const wa = await until(B, () => Object.values(ATT).some(a => a && a.n === 'Cx Noshift' && a.in));
   check('a log-in with no shift on the schedule reaches the manager\'s screen', wa >= 0);
   await B.evaluate(() => { openSettings(); setTabTo('reports'); rptView('perf') }); await sleep(800);
+  await B.evaluate(() => { const d = document.querySelector('[data-lazy="att"]'); if (d && !d.closest('details').open) d.closest('details').querySelector('summary').click();   /* Dec 9: the Attendance list is built when opened */ }); await sleep(400);
   const rep = await B.evaluate(() => { const h = document.getElementById('set-body').innerHTML; return { ns: /Cx Noshift[\s\S]{0,600}no shift/.test(h) } });
   check('... and the report\'s attendance list shows it', rep.ns, rep);
   check('no browser errors', !errs.length, errs);

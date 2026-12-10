@@ -546,12 +546,17 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
   check('cancel leaves edit mode', !String(A.els['case-body'].innerHTML).includes('data-dtp="mw-es"'));
   // add new maintenance window (no limit)
   A.run("mwAdd('MWE-1')");
-  check('the add form opens', String(A.els['case-body'].innerHTML).includes('Add new maintenance window') && String(A.els['case-body'].innerHTML).includes('data-dtp="mw-as"'));
+  { const pop = String(A.els['mwr-pop'].innerHTML);
+    check('Dec 10: "Add new maintenance window" asks for the reason first — Part Availability, Lift Availability, FE Availability, Part is missing, Others (with a comment box)', ['Part Availability', 'Lift Availability', 'FE Availability', 'Part is missing', 'Others'].every(r => pop.includes('value="' + r + '"')) && pop.includes('id="mwr-note"') && pop.includes('Please specify') && !String(A.els['case-body'].innerHTML).includes('data-dtp="mw-as"'), pop.slice(0, 300));
+    check('... "Others" needs a comment; no reason, no window', htmlSrc.includes("if(!v){bad('Choose a reason');return}if(v==='Others'&&!nt){bad('Please specify the reason');return}") && htmlSrc.includes("if(!MWAR||MWAR.cid!==cid){mwReasonAsk(cid);return}")); }
+  A.run("mwReasonClose();MWAR={cid:'MWE-1',r:'Lift Availability',note:''};MWA='MWE-1';renderCase(true)");
+  check('the add form opens (after the reason), showing the reason with "Change"', String(A.els['case-body'].innerHTML).includes('Add new maintenance window') && String(A.els['case-body'].innerHTML).includes('data-dtp="mw-as"') && String(A.els['case-body'].innerHTML).includes('Lift Availability'));
   setv('mw-as', '2026-11-12T09:00'); setv('mw-ae', '2026-11-12T08:00'); A.run("mwAddSave('MWE-1')");
   check('add: end before the start is refused', A.run("getCase('MWE-1').mwUp.length") === 0);
   setv('mw-as', ''); setv('mw-ae', ''); A.run("mwAddSave('MWE-1')");
   check('add: the start cannot be blank', A.run("getCase('MWE-1').mwUp.length") === 0);
-  for (const [a, b] of [['2026-11-12T09:00', '2026-11-12T10:00'], ['2026-11-13T09:00', '2026-11-13T10:00'], ['2026-11-14T09:00', '']]) { A.run("mwAdd('MWE-1')"); setv('mw-as', a); setv('mw-ae', b); A.run("mwAddSave('MWE-1')"); }
+  for (const [a, b] of [['2026-11-12T09:00', '2026-11-12T10:00'], ['2026-11-13T09:00', '2026-11-13T10:00'], ['2026-11-14T09:00', '']]) { A.run("mwAdd('MWE-1');mwReasonClose();MWAR={cid:'MWE-1',r:'Lift Availability',note:''};MWA='MWE-1';renderCase(true)"); setv('mw-as', a); setv('mw-ae', b); A.run("mwAddSave('MWE-1')"); }
+  check('... the reason is kept on each added window, written in the history and shown in the window list', A.run("getCase('MWE-1').mwUp.every(m=>m.reason==='Lift Availability')") && A.run("getCase('MWE-1').log.filter(l=>l.action==='Maintenance window added').every(l=>/· Reason: Lift Availability$/.test(l.details))") && String(A.els['case-body'].innerHTML).includes('· Reason: Lift Availability') && A.run("mwReasonTxt({reason:'Others',reasonNote:'Site closed for holiday'})") === 'Others — Site closed for holiday');
   check('any number of new windows can be added and the newest is current', A.run("getCase('MWE-1').mwUp.length") === 3 && A.run("mwCur(getCase('MWE-1')).s") === A.run("fromLIET('2026-11-14T09:00')") && A.run("getCase('MWE-1').mwUp.every(m=>m.add)"));
   check('adding keeps the first window untouched', A.run("getCase('MWE-1').mw.s") === w.s);
   check('every added window is recorded in the history', A.run("getCase('MWE-1').log.filter(l=>l.action==='Maintenance window added').length") === 3);
@@ -1538,7 +1543,8 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('dashboard: Needs attention — 3+ due misses at 0.3+ per case, or 3+ left open, or over 4 h to acknowledge', sc({ ...base8, miss: 3, ackN: 3, ackMs: 3 * 600000 }) === 'attn' && sc({ ...base8, open: 3, miss: 3 }) === 'attn' && sc({ ...base8, miss: 3, ackN: 3, ackMs: 3 * 5 * 3600000 }) === 'attn' && sc({ ...base8, miss: 2, ackN: 2, ackMs: 2 * 600000 }) === 'ok');
     check('dashboard: fewer than 8 cases is not judged', sc({ ...base8, nw: 3, nwU: 0, ho: 2, hoU: 0 }) === 'na');
     A.run("RPT.view='perf';setTabTo('reports')");
-    const rb = String(A.els['set-body'].innerHTML);
+    const rb0 = String(A.els['set-body'].innerHTML), rb = rb0+String(A.run("[PERF_LAZY.att,PERF_LAZY.prod,PERF_LAZY.det].map(f=>f?f():'').join('')"))   /* Dec 9: the collapsed lists are built when opened */;
+    check('speed (Dec 9): the Attendance, Full numbers and Due misses lists are built only when opened', rb0.includes('ontoggle="perfLazy(this,\'att\')"') && rb0.includes('data-lazy="det"></div>') && !rb0.includes('Counted for') && rb.includes('Counted for') && htmlSrc.includes("if(box&&!box.innerHTML&&PERF_LAZY[k])box.innerHTML=PERF_LAZY[k]()"));
     check('Reports has the Agent productivity & due misses view with an Excel download', /Agent productivity &amp; due misses|Agent productivity & due misses/.test(rb) && rb.includes('exportPerf()') && !rb.includes('perfCsv()') && rb.includes('Counted for'));
     check('the view opens with the Performance dashboard, grouped by region, with charts and a 4-week trend', rb.includes('Performance dashboard') && /🌏 (APJ|EMEA|AMS|Unassigned)/.test(rb) && rb.includes('<svg') && rb.includes('last 4 weeks'));
     A.run("RPT.view='weekly'");
@@ -1549,17 +1555,19 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     const nowM = A.run('minOf(simNow())');
     const ag = (name) => ({ name, role: 'Support', start: T(nowM - 300), end: T(nowM + 300), days: [1, 1, 1, 1, 1, 1, 1], status: 'available' });
     A.run('STAFF=' + JSON.stringify([ag('Pw Amy'), ag('Pw Ben'), ag('Pw Cy')]) + ';ensureMgrs(STAFF);STAFFLOADED=true;SIMON=false;rptWeek(0);RPT.account="all";RPT.type="all"');
-    // three cases received earlier (a week ago) by Amy: today Ben fills a field, Cy adds a checklist item, Ben sets a maintenance window on another
-    A.run(`CASES.length=0;(()=>{const W=8*864e5,n=Date.now();['PW-1','PW-2','PW-3'].forEach(id=>{const c=mkCase(id,'Pw Amy',{});c.ts=n-W;c.credit={n:'Pw Amy',at:n-W};CASES.push(c)})})();
+    // three cases received earlier (a week ago) by Amy and handed over yesterday (Dec 9: productivity counts the cases the agent holds):
+    // today Ben fills a field, Cy adds a checklist item, Ben sets a maintenance window on another; PW-4 stays Amy's and Ben updates it too
+    A.run(`CASES.length=0;(()=>{const W=8*864e5,n=Date.now();[['PW-1','Pw Ben'],['PW-2','Pw Cy'],['PW-3','Pw Ben'],['PW-4','Pw Amy']].forEach(([id,o])=>{const c=mkCase(id,o,{});c.ts=n-W;c.credit={n:'Pw Amy',at:n-W};c.ownh=o==='Pw Amy'?[{n:'Pw Amy',at:n-W}]:[{n:'Pw Amy',at:n-W},{n:o,at:n-864e5}];CASES.push(c)})})();
       ME={role:'agent',name:'Pw Ben'};applyMe();cdSet('PW-1','model','DL380');
       ME={role:'agent',name:'Pw Cy'};applyMe();openId='PW-2';document.getElementById('new-in').value='Check the cable';addItem('PW-2');openId=null;
-      ME={role:'agent',name:'Pw Ben'};applyMe();(()=>{const c=getCase('PW-3'),t=Date.now()+36e5;c.mw={s:t,e:null,by:'Pw Ben',ts:Date.now()};logc(c,'Maintenance window set','Pw Ben','x')})();
+      ME={role:'agent',name:'Pw Ben'};applyMe();(()=>{const c=getCase('PW-3'),t=Date.now()+36e5;c.mw={s:t,e:null,by:'Pw Ben',ts:Date.now()};logc(c,'Maintenance window set','Pw Ben','x')})();cdSet('PW-4','model','DL20');
       ME={role:'manager',name:'Jeff Bote'};applyMe()`);
     check('each update marks the case with the agent and day (kept on the case, not only in the history)', A.run("JSON.stringify(Object.keys(getCase('PW-1').wk||{}))") === '["Pw Ben"]' && A.run("Object.keys(getCase('PW-2').wk||{}).join()") === 'Pw Cy');
     A.run("CASES.forEach(c=>{c.log=[]})");   // even if the history is not loaded
     const P = J(A.run("JSON.stringify(perfData().rows.map(r=>({n:r.n,oth:r.upO,p:prodOf(r)})))"));
     const pr = n => P.find(r => r.n === n) || {};
     check('a value added to a field, a checklist item and a maintenance window all count for productivity', pr('Pw Ben').oth === 2 && pr('Pw Ben').p === 2 && pr('Pw Cy').oth === 1 && pr('Pw Cy').p === 1, JSON.stringify(P));
+    check('productivity (Dec 9): only cases the agent holds count — updating a colleague\'s case (Amy\'s PW-4) does not', pr('Pw Ben').p === 2 && !(pr('Pw Amy').p > 0), JSON.stringify(P));
     check('the same case updated twice on a day counts once', (() => { A.run("ME={role:'agent',name:'Pw Ben'};applyMe();cdSet('PW-1','ritm','R1');ME={role:'manager',name:'Jeff Bote'};applyMe()"); return J(A.run("JSON.stringify(perfData().rows.find(r=>r.n==='Pw Ben').upO)")) === 2; })());
     check('several fields and a checklist item on one case the same day still count as 1', (() => { A.run("ME={role:'agent',name:'Pw Cy'};applyMe();cdSet('PW-2','model','X1');cdSet('PW-2','ritm','R9');openId='PW-2';document.getElementById('new-in').value='Second item';addItem('PW-2');openId=null;ME={role:'manager',name:'Jeff Bote'};applyMe()"); return J(A.run("JSON.stringify(prodOf(perfData().rows.find(r=>r.n==='Pw Cy')))")) === 1 && A.run("dayParts('Pw Cy',simNow()).ho") === 1; })());
     check('the same case received on one day and updated on another day counts 1 for each of those days', (() => {
@@ -1571,10 +1579,10 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('Agent Status counts the cases they updated today too', A.run("dayParts('Pw Ben',simNow()).ho") === 2 && A.run("dayParts('Pw Cy',simNow()).ho") === 1);
     check('cases received earlier and not updated in the period do not count for the agent who received them', pr('Pw Amy').p === 0);
     A.run("RPT.view='perf';setTabTo('reports')");
-    const rb = String(A.els['set-body'].innerHTML);
+    const rb = String(A.els['set-body'].innerHTML)+String(A.run("[PERF_LAZY.att,PERF_LAZY.prod,PERF_LAZY.det].map(f=>f?f():'').join('')"))   /* Dec 9: the collapsed lists are built when opened */;
     check('the productivity table shows numbers (no bars), centred', !/<rect x="0" y="0" width="100" height="10"/.test(rb) && /class="py-1\.5 px-2 text-center font-bold text-sm">2</.test(rb));
     check('the full numbers table is centred: old cases and new cases (received and updated), productivity, due reminders', rb.includes('Old cases (hand-over / balanced)') && rb.includes('= Old updated + New updated') && !rb.includes('Own cases followed up') && /<td class="px-2 py-1\.5 border border-gray-200 text-center ">/.test(rb));
-    check('the note says productivity is based on updated cases only', rb.includes('<b>Note:</b> Productivity is based on updated cases only: a case that was assigned but not updated does not count.'));
+    check('the note says productivity is based on updated cases only, on the cases assigned (or temporarily assigned) to the agent (Dec 9)', rb.includes('<b>Note:</b> Productivity is based on updated cases only, on the cases assigned to the agent (or temporarily assigned to them, e.g. the POC on duty) at the time: a case that was assigned but not updated, or a colleague&#39;s case, does not count.') || rb.includes("<b>Note:</b> Productivity is based on updated cases only, on the cases assigned to the agent (or temporarily assigned to them, e.g. the POC on duty) at the time: a case that was assigned but not updated, or a colleague's case, does not count."), (rb.match(/<b>Note:<\/b>[^<]{0,260}/) || [''])[0]);
     check('a guide explains every column', rb.includes('Guide: what each column means') && rb.includes('Several updates on one case in a day count as 1') && htmlSrc.includes("xlSheet(wb,sub,'Guide'"));
     check('graphs: productivity and due misses per day and per agent', rb.includes('Productivity and due misses per day') && rb.includes('Productivity and due misses per agent') && rb.includes('Due misses (right scale)'));
     check('the Excel download is wired to the lazy Excel library', htmlSrc.includes("'exportDaily','exportPerf'") && htmlSrc.includes('async function exportPerf()') && /pic\(ws1,perfDaySvg/.test(htmlSrc) && /pic\(ws2,perfAgentSvg/.test(htmlSrc));
@@ -1597,12 +1605,12 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
         const o=mkCase('JV-4','Jv Bo',{});o.recv=OLD;o.ts=n-6*D;o.credit={n:'Jv Bo',at:n-6*D};o.wk={'Jv Mar':[n-10000]};CASES.push(o)})()`);   // helping on a colleague's case
     const R = J(A.run("JSON.stringify(perfData().rows.filter(r=>r.n==='Jv Mar').map(r=>({rg:r.rg,nw:r.nw,ho:r.ho,upN:r.upN,upO:r.upO,p:prodOf(r),segs:r.segs})))"));
     check('a schedule change does not split the agent: one row, in the current region', R.length === 1 && R[0].rg === 'APJ', JSON.stringify(R));
-    check('the days worked in the earlier region are kept apart for the comparison (EMEA 1 day, APJ 1 day)', R[0] && R[0].segs.some(g => g.rg === 'EMEA' && g.act === 1 && g.p === 2) && R[0].segs.some(g => g.rg === 'APJ' && g.act === 1 && g.p === 3), JSON.stringify(R));
-    check('the earlier days are compared with the earlier region\'s average (benchmark mixes the regions by days)', A.run("benchOf({segs:[{rg:'EMEA',p:4,act:2},{rg:'APJ',p:3,act:1}],rg:'APJ'},{EMEA:3,APJ:6})") === 4 && A.run("regionAvgs([{segs:[{rg:'EMEA',p:6,act:2}]},{segs:[{rg:'EMEA',p:2,act:2},{rg:'APJ',p:5,act:1}]}]).EMEA") === 2);
-    check('productivity = updated cases only, in total 5: old 1 received / 3 updated, new 2 received / 2 updated (the new case not updated = 0)', R.reduce((a,r)=>a+r.p,0) === 5 && R.reduce((a,r)=>a+r.upO,0) === 3 && R.reduce((a,r)=>a+r.upN,0) === 2 && R.reduce((a,r)=>a+r.nw,0) === 2 && R.reduce((a,r)=>a+r.ho,0) === 1, JSON.stringify(R));
+    check('the days worked in the earlier region are kept apart for the comparison (EMEA 1 day, APJ 1 day)', R[0] && R[0].segs.some(g => g.rg === 'EMEA' && g.act === 1 && g.p === 2) && R[0].segs.some(g => g.rg === 'APJ' && g.act === 1 && g.p === 2), JSON.stringify(R));   // Dec 9: the update on Jv Bo's case (JV-4) no longer counts
+    check('scorecard (Dec 9): productivity is no longer compared with a region\'s (or the POCs\') average', A.run("typeof benchOf") === 'undefined' && A.run("typeof regionAvgs") === 'undefined' && htmlSrc.includes("const rt={prod:covR(r),ont:ontR(r),") && htmlSrc.includes("prod:covR(r),rate:"));
+    check('productivity = updated cases only, in total 4: old 1 received / 2 updated, new 2 received / 2 updated (the new case not updated = 0; Dec 9: the colleague\'s case does not count)', R.reduce((a,r)=>a+r.p,0) === 4 && R.reduce((a,r)=>a+r.upO,0) === 2 && R.reduce((a,r)=>a+r.upN,0) === 2 && R.reduce((a,r)=>a+r.nw,0) === 2 && R.reduce((a,r)=>a+r.ho,0) === 1, JSON.stringify(R));
     A.run("ME={role:'manager',name:'Jeff Bote'};applyMe();RPT.view='perf';setTabTo('reports')");
     const mb = String(A.els['set-body'].innerHTML), mt = String(A.els['set-tabs'].innerHTML);
-    check('the dashboard table shows old and new cases received with how many were updated (no breakdown)', mb.includes('<b>1</b> received</span> · <span class="nw"><b class="text-[#01A982]">3</b> updated') && mb.includes('<b>2</b> received</span> · <span class="nw"><b class="text-[#01A982]">2</b> updated') && mb.includes('· earlier EMEA 1 day') && !mb.includes('follow-up</span>'));
+    check('the dashboard table shows old and new cases received with how many were updated (no breakdown)', mb.includes('<b>1</b> received</span> · <span class="nw"><b class="text-[#01A982]">2</b> updated') && mb.includes('<b>2</b> received</span> · <span class="nw"><b class="text-[#01A982]">2</b> updated') && mb.includes('· earlier EMEA 1 day') && !mb.includes('follow-up</span>'));
     check('Unassigned is not shown', !mb.includes('🌏 Unassigned'));
     check('managers keep the full Reports (no "My productivity" tab)', mt.includes('📊 Reports') && !mt.includes('My productivity'));
     A.run("ME={role:'agent',name:'Jv Mar'};applyMe();setTabTo('reports')");
@@ -1626,13 +1634,13 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('an older moved case still flagged in the database is not shown as New either', A.run("(()=>{const c=getCase('NT-3');c.nw=true;c.owner='Sc Ben';return isNew(c)})()") === false);
     // scorecard
     const S = r => J(A.run(`JSON.stringify(scRows({rows:[${JSON.stringify(r)}]}).map(x=>({s:x.score,rt:x.rt,we:x.we,none:x.none})))`))[0];
-    const base = { n: 'X', rg: 'APJ', nw: 6, nwU: 6, ho: 4, hoU: 4, upN: 6, upO: 4, closed: 0, miss: 1, ackMs: 600000, ackN: 1, maxMs: 0, open: 0, act: 5 };
-    check('score table: weighted average of the ratings (follow-through 5, due misses 0.10 = 4, ack 10 min = 5, productivity at the region average = 5 (100% is the top), nothing open = 5; no attendance yet, so its 15% is shared → 4.77)', S(base).s === 4.77 && S(base).rt.mpc === 4 && S(base).rt.prod === 5 && A.run('scSt(4.5).l') === 'Exceeds', JSON.stringify(S(base)));
-    check('score table: 50% follow-through is rated 2; 80% is rated 4 (follow-through = productivity ÷ cases received)', S({ ...base, upN: 3, upO: 2 }).rt.rate === 2 && S({ ...base, upN: 4, upO: 4 }).rt.rate === 4);
-    check('score table: due misses, time to acknowledge and open reminders rated 1–5', S({ ...base, miss: 5 }).rt.mpc === 1 && S({ ...base, ackMs: 3 * 3600000 }).rt.ack === 2 && S({ ...base, miss: 2, open: 1 }).rt.open === 4);
-    const mis = S({ ...base, miss: 0, ackN: 0, ackMs: 0 });
-    check('a missing KPI (no due reminders: no time to acknowledge, nothing open) shares its weight equally with the others', mis.rt.ack === null && mis.rt.open === null && mis.we.ack === 0 && mis.we.rate === 36.7 && mis.we.mpc === 31.7 && mis.we.prod === 31.7 && mis.s === 5, JSON.stringify(mis));
-    const nod = S({ ...base, nw: 0, nwU: 0, ho: 0, hoU: 0, upN: 0, upO: 0, miss: 0, ackN: 0, ackMs: 0, act: 0 });
+    const base = { n: 'X', rg: 'APJ', nw: 6, nwU: 6, ho: 4, hoU: 4, upN: 6, upO: 4, closed: 0, miss: 1, ok: 9, ackMs: 600000, ackN: 1, maxMs: 0, open: 0, act: 5, cov: { sh: 5, H: 20, U: 19, avg: .95 } };
+    check('scorecard (Dec 10): productivity 25% (daily coverage 95% = 5), reminders acknowledged on time 25% (9 of 10 = 90% → 4), follow-through 15% (10 of 10 received updated = 5), ack 10 min = 5, nothing open = 5; no attendance yet, so its 15% is shared equally → 4.72', S(base).s === 4.72 && S(base).rt.ont === 4 && S(base).rt.prod === 5 && S(base).rt.rate === 5 && !('mpc' in S(base).rt) && A.run("SCW.map(m=>m.k+':'+m.w).join()") === 'prod:25,ont:25,rate:15,ack:10,open:10,att:15' && A.run('scSt(4.5).l') === 'Exceeds', JSON.stringify(S(base)));
+    check('score table: follow-through = received cases they updated ÷ received — 50% is rated 2, 80% is rated 4, never over 100%', S({ ...base, nwU: 3, hoU: 2 }).rt.rate === 2 && S({ ...base, nwU: 4, hoU: 4 }).rt.rate === 4 && A.run("ftScOf({nw:2,ho:0,nwU:5,hoU:0})") === 1);
+    check('score table: reminders on time, time to acknowledge and open reminders rated 1–5', S({ ...base, ok: 5, miss: 5 }).rt.ont === 1 && S({ ...base, ok: 19, miss: 1 }).rt.ont === 5 && S({ ...base, ackMs: 3 * 3600000 }).rt.ack === 2 && S({ ...base, miss: 2, open: 1 }).rt.open === 4);
+    const mis = S({ ...base, miss: 0, ok: 0, ackN: 0, ackMs: 0 });
+    check('a missing KPI (no due reminders: nothing on time to rate, no time to acknowledge, nothing open) shares its weight equally with the others', mis.rt.ont === null && mis.rt.ack === null && mis.rt.open === null && mis.we.ack === 0 && mis.we.prod === 55 && mis.we.rate === 45 && mis.s === 5, JSON.stringify(mis));
+    const nod = S({ ...base, nw: 0, nwU: 0, ho: 0, hoU: 0, upN: 0, upO: 0, miss: 0, ok: 0, ackN: 0, ackMs: 0, act: 0, cov: null });
     check('an agent with no data gets no score at all', nod.none === true && nod.s === null);
     check('fewer than 8 cases: ratings shown, no overall score', S({ ...base, nw: 3, ho: 2, nwU: 3, hoU: 2 }).s === null && S({ ...base, nw: 3, ho: 2, nwU: 3, hoU: 2 }).rt.rate === 5);
     check('status bands: 4.50+ Exceeds, 3.50 On track, 2.50 Watch, under 2.50 Below target', A.run("[scSt(4.5).l,scSt(3.5).l,scSt(2.5).l,scSt(2.49).l].join()") === 'Exceeds,On track,Watch,Below target');
@@ -1972,15 +1980,15 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
         const mkx=(id,reqAt,ansAt,who,act)=>{const c=mkCase(id,'Sc Agent',{});c.log=[{ts:reqAt,action:'Transfer requested',by:'Sc Agent asked to transfer this case from Sc Agent to Sc Agent2: waiting for approval by Sc Cora (coordinator on duty)'}];if(ansAt)c.log.unshift({ts:ansAt,action:act||'Transfer approved',by:who+' (coordinator on duty) approved the transfer to Sc Agent2 requested by Sc Agent'});CASES.push(c)};
         mkx('SC-1',now-9*H,now-9*H+4*6e4,'Sc Cora');mkx('SC-2',now-8*H,now-8*H+8*6e4,'Sc Cora','Transfer rejected');mkx('SC-3',now-7*H,now-7*H+3*6e4,'Jeff Bote');mkx('SC-4',now-20*H,now-20*H+60*6e4,'Sc Cora')})()`);
       const row = (n, o) => Object.assign({ n, rg: 'APJ', nw: 0, ho: 0, upN: 0, upO: 0, closed: 0, miss: 0, open: 0, ackN: 0, ackMs: 0, act: 0, segs: [], att: { sch: 0, pres: 0, cr: 0, late: 0, lateMin: 0, abs: 0, list: [] } }, o);
-      A.run('window.__D=' + JSON.stringify({ rows: [row('Sc Cora', { nw: 2, ho: 2, upN: 2, upO: 2, act: 2, att: { sch: 5, pres: 5, cr: 5, late: 0, lateMin: 0, abs: 0, list: [] } }), row('Sc Dan', { nw: 1, upN: 1, upO: 5, act: 2 }), row('Sc Agent', { nw: 20, ho: 10, upN: 18, upO: 10, act: 5 }), row('Sc Agent2', { nw: 10, upN: 10, act: 5 })], ev: [] }) + ';__D.f=Date.now()-30*36e5;__D.t=Date.now();__D.allEv=[{own:HOQ,T:Date.now()-5*36e5},{own:HOQ,T:Date.now()-36e5},{own:"Sc Agent",T:Date.now()-5*36e5}];window.__R=scRows(__D)');
+      A.run('window.__D=' + JSON.stringify({ rows: [row('Sc Cora', { nw: 2, ho: 2, nwU: 2, hoU: 2, upN: 2, upO: 2, act: 2, att: { sch: 5, pres: 5, cr: 5, late: 0, lateMin: 0, abs: 0, list: [] } }), row('Sc Dan', { nw: 1, upN: 1, upO: 5, act: 2 }), row('Sc Agent', { nw: 20, ho: 10, upN: 18, upO: 10, act: 5 }), row('Sc Agent2', { nw: 10, upN: 10, act: 5 })], ev: [] }) + ';__D.f=Date.now()-30*36e5;__D.t=Date.now();__D.allEv=[{own:HOQ,T:Date.now()-5*36e5},{own:HOQ,T:Date.now()-36e5},{own:"Sc Agent",T:Date.now()-5*36e5}];window.__R=scRows(__D)');
       const R = n => J(A.run(`JSON.stringify((({r,score,rt,v,coord,duty,W})=>({score,rt,v,coord,duty,keys:W?W.map(m=>m.k):null}))(__R.find(x=>x.r.n==='${n}')))`));
       const c = R('Sc Cora'), d = R('Sc Dan'), a = R('Sc Agent');
-      check('coordinators get the coordinator scorecard; agents keep theirs', c.coord === true && JSON.stringify(c.keys) === '["resp","hand","hoq","prod","rate","mpc","rem","att"]' && !a.coord && a.keys === null);
+      check('coordinators get the coordinator scorecard; agents keep theirs (Dec 10: reminders acknowledged on time instead of due misses per case)', c.coord === true && JSON.stringify(c.keys) === '["resp","hand","hoq","prod","rate","ont","rem","att"]' && !a.coord && a.keys === null && A.run("SCWC.reduce((a,m)=>a+m.w,0)") === 100, c.keys);
       check('... approval response time: average of the requests they answered during their duty (4 and 8 min → 6 min → 4)', c.duty.ans === 2 && Math.round(c.duty.resp / 6e4) === 6 && c.rt.resp === 4, c.duty);
       check('... requests handled on duty: 2 of the 3 made during the duty (one answered by someone else; the one before the duty not counted) → 1', c.duty.req === 3 && c.rt.hand === 1 && c.v.hand.includes('2 of 3'), c.v.hand);
       check('... hand-over queue care: reminders past due on queue cases during the duty only (1 of 2; agent-owned not counted → rating 4)', c.duty.hoq === 1 && c.rt.hoq === 4, c.duty);
-      check('... productivity compared with the coordinators\' average (not the agents\')', c.v.prod.includes("POCs' avg 2.5") && c.rt.prod === 3, c.v.prod);
-      check('... follow-through scored from 3 cases; below that it is left out (weight shared)', c.rt.rate === 5 && d.rt.rate === null && d.v.rate.includes('under 3 cases'));
+      check('... productivity (Dec 9): rated on their daily coverage, not compared with the POCs\' average', !String(c.v.prod).includes('avg') && (c.rt.prod === null ? c.v.prod === '—' : /% \(\d+ of \d+ held cases updated/.test(c.v.prod)), c.v.prod);
+      check('... follow-through scored from 3 cases; below that it is left out (weight shared)', c.rt.rate === 5 && d.rt.rate === null && d.v.rate.includes('under 3 cases'), JSON.stringify([c.rt.rate, c.v.rate, d.rt.rate, d.v.rate]));
       check('... a coordinator with no duty in the period has no duty ratings and needs 3 cases for a score', d.duty === null && d.rt.resp === null && d.rt.hoq === null && d.score === null);
       check('... overall score shown for the coordinator on duty', typeof c.score === 'number' && c.score >= 1 && c.score <= 5);
       const card = A.run("scCard(Object.assign(__R.find(x=>x.r.n==='Sc Cora'),{trend:[null,null,null,null]}))");
@@ -2005,11 +2013,11 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('an Absent tag on the schedule still counts as absent in that month', J(A.run("JSON.stringify(attOf('At Cy',fromLI(ymd(wall(Date.now()))+'T00:00'),Date.now()))")).abs === 1);
     A.run(`delete pers('At Cy').msch;ATT_SINCE=Date.now()-45*864e5`);
     A.run("RPT.view='perf';rptDays(1,true);setTabTo('reports')");
-    const pb = String(A.els['set-body'].innerHTML);
+    const pb = String(A.els['set-body'].innerHTML)+String(A.run("[PERF_LAZY.att,PERF_LAZY.prod,PERF_LAZY.det].map(f=>f?f():'').join('')"))   /* Dec 9: the collapsed lists are built when opened */;
     check('the productivity report shows attendance (per agent, in the full table and as a list)', pb.includes('>Attendance</th>') && pb.includes('Scheduled shifts') && pb.includes('🕘 Attendance (') && pb.includes('Absent'));
     check('the Excel file has an Attendance sheet', htmlSrc.includes("xlSheet(wb,sub,'Attendance'"));
     const S = r => J(A.run(`JSON.stringify(scRows({rows:[${JSON.stringify(r)}]}).map(x=>({s:x.score,rt:x.rt,we:x.we})))`))[0];
-    const base = { n: 'X', rg: 'APJ', nw: 6, nwU: 6, ho: 4, hoU: 4, upN: 6, upO: 4, closed: 0, miss: 1, ackMs: 600000, ackN: 1, maxMs: 0, open: 0, act: 5, att: { sch: 20, pres: 19, late: 1, lateMin: 10, abs: 1, list: [] } };
+    const base = { n: 'X', rg: 'APJ', nw: 6, nwU: 6, ho: 4, hoU: 4, upN: 6, upO: 4, closed: 0, miss: 1, ackMs: 600000, ackN: 1, maxMs: 0, open: 0, act: 5, cov: { sh: 5, H: 20, U: 19, avg: .95 }, att: { sch: 20, pres: 19, late: 1, lateMin: 10, abs: 1, list: [] } };
     check('attendance is a scorecard KPI (15%): 95% is rated 4', S(base).rt.att === 4 && S(base).we.att === 15 && A.run("SCW.reduce((a,m)=>a+m.w,0)") === 100);
     check('100% attendance is rated 5, under 80% is rated 1', S({ ...base, att: { sch: 20, pres: 20, late: 0, abs: 0, list: [] } }).rt.att === 5 && S({ ...base, att: { sch: 10, pres: 7, late: 0, abs: 3, list: [] } }).rt.att === 1);
     A.run("DBON=__db;GOT.att=__ga;ATT={};ATT_SINCE=0;RPT.view='weekly';SCH_M=''");
@@ -2061,9 +2069,9 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('a coordinator not on duty only gets alerts for their own cases (and mentions)', A.run('monitorAll()') === false);
     A.run("ME={role:'manager',name:'Jeff Bote'};applyMe()");
     check('managers still get everything', A.run('monitorAll()') === true);
-    // on-duty time is left out of productivity
-    A.run("(()=>{const n=Date.now();COD.cur={n:'Cd Coord',from:n-7200000,by:'x'};const a=mkCase('CO-1','Cd Ben',{});a.credit={n:'Cd Ben',at:n-9000000};a.wk={'Cd Coord':[n-3600000]};CASES.push(a);const b=mkCase('CO-2','Cd Ben',{});b.credit={n:'Cd Ben',at:n-9000000};b.wk={'Cd Coord':[n-9000000]};CASES.push(b)})()");
-    check('updates made while on duty do not count for productivity (only the one before duty counts)', A.run("prodOf(perfData().rows.find(r=>r.n==='Cd Coord')||{})") === 1);
+    // Dec 9: the POC on duty — their own cases and the cases temporarily assigned to them count, on duty or not; a colleague's case does not
+    A.run("(()=>{const n=Date.now();COD.cur={n:'Cd Coord',from:n-7200000,by:'x'};const a=mkCase('CO-1','Cd Ben',{});a.credit={n:'Cd Ben',at:n-9000000};a.wk={'Cd Coord':[n-3600000]};CASES.push(a);const b=mkCase('CO-2','Cd Coord',{});b.credit={n:'Cd Coord',at:n-9000000};b.wk={'Cd Coord':[n-3000000]};CASES.push(b);const c=mkCase('CO-3','Cd Ben',{});c.credit={n:'Cd Ben',at:n-9000000};c.log=[{ts:n-5400000,action:'Temporary ownership assigned',by:'System',details:'Cd Ben is on PTO and the case has an alarm: temporarily given to Cd Coord (POC on duty).'}];c.wk={'Cd Coord':[n-2400000]};CASES.push(c);PD_CACHE.clear();CIX=null})()");
+    check('productivity (Dec 9): the POC on duty counts their own case and the case temporarily assigned to them (on duty), not a colleague\'s case', A.run("prodOf(perfData().rows.find(r=>r.n==='Cd Coord')||{})") === 2, A.run("JSON.stringify((perfData().rows.find(r=>r.n==='Cd Coord')||{}))").slice(0, 300));
     A.run("codSet('')");
     check('ending duty puts the coordinator back in the case pool', A.run("pool().some(p=>p.name==='Cd Coord')") === true && A.run("COD.hist.some(h=>h.n==='Cd Coord'&&h.to)") === true);
     // a damaged case record cannot blank the screen
@@ -2084,7 +2092,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     A.run("rptMonth(0,false,'2026-10')");
     check('a month can be picked', A.run('RPT.from') === '2026-10-01' && A.run('RPT.to') === '2026-10-31');
     const S = r => J(A.run(`JSON.stringify(scRows({rows:[${JSON.stringify(r)}]}).map(x=>x.rt.prod))`))[0];
-    check('productivity per active day: 100% of the region average is the top rating (5), then 85% = 4, 70% = 3, 55% = 2', A.run("SCW.find(m=>m.k==='prod').b.join('|')") === '100% of the average or more|85–99%|70–84%|55–69%|under 55%' && A.run("band(1,[1,.85,.7,.55])") === 5 && A.run("band(.9,[1,.85,.7,.55])") === 4 && A.run("band(.6,[1,.85,.7,.55])") === 2 && A.run("band(.5,[1,.85,.7,.55])") === 1);
+    check('productivity (Dec 9): daily coverage 90% or more is the top rating (5), then 80% = 4, 70% = 3, 55% = 2', A.run("SCW.find(m=>m.k==='prod').b.join('|')") === '90% or more|80–89%|70–79%|55–69%|under 55%' && A.run("band(.9,[.9,.8,.7,.55])") === 5 && A.run("band(.85,[.9,.8,.7,.55])") === 4 && A.run("band(.6,[.9,.8,.7,.55])") === 2 && A.run("band(.5,[.9,.8,.7,.55])") === 1 && J(A.run("JSON.stringify(scRows({rows:[{n:'X',rg:'APJ',nw:9,nwU:9,ho:0,hoU:0,upN:9,upO:0,closed:0,miss:0,ackMs:0,ackN:0,maxMs:0,open:0,act:3,cov:{sh:3,H:10,U:8,avg:.8}}]})[0].rt.prod)")) === 4);
     A.run("RPT.view='weekly';rptWeek(0)");
   }
   // ---------- Nov 17 (h): status changes never put back an older schedule; server clock ----------
@@ -2149,7 +2157,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     A.run("CASES.length=0;STAFF=STAFF.filter(p=>p.name!=='Cd Off')");
     // Nov 18 (11:45): reports include cases outside the 1,000 newest kept on screen, and every hand-over is logged
     A.run("(()=>{const n=Date.now(),c=caseFromDoc('OLD-9',{owner:'Cd Ben',ts:n-40*86400000,items:[]});c.log=[{ts:n-3600000,action:'Model number updated',by:'Cd Ben',details:'x',d:''}];REPCASE['OLD-9']=c;PD_CACHE.clear();CIX=null})()");
-    check('reports count an older case worked on in the period even if it is not among the 1,000 newest on screen', A.run("perfCases().some(c=>c.id==='OLD-9')") && A.run("caseIndex().items.some(it=>it.c.id==='OLD-9'&&it.wd.has('Cd Ben'))"));
+    check('reports count an older case worked on in the period even if it is not among the 1,000 newest on screen', A.run("perfCases().some(c=>c.id==='OLD-9')") && A.run("caseIndex().items.some(it=>it.c.id==='OLD-9'&&it.wt.has('Cd Ben'))"));
     A.run("delete REPCASE['OLD-9'];PD_CACHE.clear();CIX=null");
     check('a second hand-over between the same two people on the same day gets its own history line', htmlSrc.includes("+'_'+(Array.isArray(c.ownh)?c.ownh.length:0)}:null"));
     check('reports read the period day by day (no 20,000-entry cut-off) and the scorecard and Excel wait for it', htmlSrc.includes("for(let x=a0;x<=a1;x+=D)") && htmlSrc.includes("try{await Promise.race([Promise.all([loadRepAct(perfRange()[0]-21*864e5,perfRange()[1]),attHistLoad()]),new Promise(r=>setTimeout(r,20000))])}catch(e){}"));
@@ -2821,6 +2829,38 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('a case with status "Awaiting Closure Confirmation" leaves Active Cases and shows under its own tile', JSON.stringify(r.act) === '["AW-1"]' && JSON.stringify(r.aw) === '["AW-2"]' && r.tile && r.st, JSON.stringify(r));
     check('... changing the status puts it back under Active Cases', JSON.stringify(r.aw2) === '[]' && JSON.stringify(r.act2) === '["AW-1","AW-2"]', JSON.stringify(r));
   }
+  // ---------- Dec 10: the scorecard counts reminders acknowledged on time (by the ETA) for whoever held the case ----------
+  {
+    const ok = J(A.run(`JSON.stringify((()=>{const keep=CASES.slice(),keepS=STAFF;STAFF=[{name:'On Amy',role:'Support',start:'06:00',end:'15:00',days:[1,1,1,1,1,1,1]}];STAFF.forEach(p=>p.sch=mkSch(p));ensureMgrs(STAFF);
+      const n=Date.now(),H=36e5;CASES.length=0;const c=mkCase('ON-1','On Amy',{});c.recv=c.ts=n-30*H;c.credit={n:'On Amy',at:n-30*H};
+      c.items=[{id:'a',text:'Call',done:true,rem:{at:n-5*H,text:'Call',by:'On Amy',setAt:n-20*H,done:{at:n-6*H,by:'On Amy',text:'ok'}}},{id:'b',text:'Call 2',done:false,rem:{at:n+5*H,text:'Call 2',by:'On Amy',setAt:n-H}}];CASES.push(c);
+      PD_CACHE.clear();CIX=null;const r=perfCompute(n-48*H,n).rows.find(x=>x.n==='On Amy');STAFF=keepS;CASES.length=0;keep.forEach(x=>CASES.push(x));PD_CACHE.clear();CIX=null;return{ok:r&&r.ok,miss:r&&r.miss,txt:ontTxt(r||{})}})())`));
+    check('scorecard (Dec 10): a reminder acknowledged before its ETA counts as on time for whoever held the case ("100% (1 of 1 on time)")', ok.ok === 1 && ok.miss === 0 && ok.txt === '100% (1 of 1 on time)', JSON.stringify(ok));
+  }
+
+  // ---------- Dec 9 (14:14): productivity on the cases the agent holds; daily coverage rates it in the scorecard ----------
+  {
+    const cv = J(A.run(`JSON.stringify((()=>{const keep=CASES.slice(),keepS=STAFF;STAFF=[{name:'Cv Amy',role:'Support',start:'06:00',end:'15:00',days:[1,1,1,1,1,1,1]},{name:'Cv Ben',role:'Support',start:'06:00',end:'15:00',days:[1,1,1,1,1,1,1]},{name:'Cv Poc',role:'Support',start:'06:00',end:'15:00',days:[1,1,1,1,1,1,1]}];STAFF.forEach(p=>p.sch=mkSch(p));ensureMgrs(STAFF);
+      const H=36e5,st=Date.now()-10*H,en=st+9*H;CASES.length=0;
+      const mk=(id,own,o)=>{const c=mkCase(id,own,{});c.recv=c.ts=st-24*H;c.credit={n:own,at:st-24*H};c.wk={};Object.assign(c,o||{});CASES.push(c);return c};
+      mk('CV-1','Cv Amy',{wk:{'Cv Amy':[st+H]}});                         /* held, updated */
+      mk('CV-2','Cv Amy',{wk:{'Cv Amy':[st+2*H]}});                       /* held, updated */
+      mk('CV-3','Cv Amy');                                                 /* held, not updated */
+      mk('CV-4','Cv Amy',{wk:{'Cv Amy':[st+3*H]}});                       /* held, updated */
+      mk('CV-5','Cv Amy',{cstatus:AWC,sh:[{s:AWC,ts:st-20*H}]});          /* Awaiting Closure Confirmation: left out */
+      mk('CV-6','Cv Amy',{closed:true,closedAt:st+30*6e4});                /* closed 30 min into the shift: held under 2 h, left out */
+      mk('CV-7','Cv Ben',{wk:{'Cv Amy':[st+4*H]}});                       /* a colleague's case: not held, not counted */
+      mk('CV-8','Cv Ben',{log:[{ts:st-H,action:'Temporary ownership assigned',by:'System',details:'Cv Ben is on PTO and the case has an alarm: temporarily given to Cv Poc (POC on duty).'}],wk:{'Cv Poc':[st+H]}});
+      PD_CACHE.clear();CIX=null;const IX=caseIndex(),all=()=>true,shift={ms:st,v:'06:00-15:00',st:'On time'};
+      const a=coverage('Cv Amy',{list:[shift]},st-H,en,all,IX.hold),p=coverage('Cv Poc',{list:[shift]},st-H,en,all,IX.hold),b=coverage('Cv Amy',{list:[Object.assign({},shift,{st:'Absent'})]},st-H,en,all,IX.hold);
+      const upd=IX.items.find(it=>it.c.id==='CV-7'),own=heldUpd(upd,st-H,en).length,mine=heldUpd(IX.items.find(it=>it.c.id==='CV-1'),st-H,en).map(x=>x.n);
+      STAFF=keepS;CASES.length=0;keep.forEach(c=>CASES.push(c));PD_CACHE.clear();CIX=null;return{a,p,b,own,mine}})())`));
+    check('daily coverage (Dec 9): on a shift worked, of the open cases held 2 h or more (not Awaiting Closure Confirmation / On hold), the share updated — 3 of 4 = 75%', cv.a && cv.a.sh === 1 && cv.a.H === 4 && cv.a.U === 3 && Math.abs(cv.a.avg - .75) < 1e-9, JSON.stringify(cv));
+    check('... the POC on duty: the case temporarily assigned to them counts (1 of 1); a shift not worked (absent) is not counted', cv.p && cv.p.H === 1 && cv.p.U === 1 && cv.b === null, JSON.stringify(cv));
+    check('... updating a colleague\'s case is not productivity for them; their own case is', cv.own === 0 && JSON.stringify(cv.mine) === '["Cv Amy"]', JSON.stringify(cv));
+    check('... the scorecard and the Excel show it (e.g. "75% (3 of 4 held cases updated · 1 shift)"), the productivity table has a Daily coverage column', A.run("covTxt({cov:{sh:1,H:4,U:3,avg:.75}})") === '75% (3 of 4 held cases updated · 1 shift)' && htmlSrc.includes("${th('Daily coverage',") && htmlSrc.includes("'Active days','Daily coverage (productivity rating)']"));
+  }
+
   // ---------- Dec 9: region follows the case from Dec 1; case table; On hold status; reminders acknowledged on time ----------
   {
     const rg = J(A.run(`JSON.stringify((()=>{const M=(y,mo,d,h,mi)=>Date.UTC(y,mo,d,h-8,mi||0);return{
@@ -2865,7 +2905,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
       logc(c,'Reminder ETA reached','System','Call D · 15-minute warning',{id:'due_OT-1_i4_'+a4+'_pre',ts:a4-15*6e4,nosave:true});logc(c,'Reminder ETA reached','System','Call D · ETA reached',{id:'due_OT-1_i4_'+a4+'_eta',ts:a4,nosave:true});logc(c,'Reminder completed','Ot Amy','Call D — late',{ts:a4+10*6e4,nosave:true});
       const keep=CASES.slice();CASES.length=0;CASES.push(c);RID++;const L=onTimeAcks(n-24*H,n);CASES.length=0;keep.forEach(x=>CASES.push(x));RID++;return L.map(e=>e.iid+':'+e.own+':'+(e.ack<=e.T)).sort()})())`));
     check('reminders acknowledged on time (Dec 9) = acknowledged at or before the ETA: the current reminder and earlier ones of the item (not those that reached the ETA first)', JSON.stringify(ot) === JSON.stringify(['i1:Ot Amy:true', 'i3:Ot Amy:true']), JSON.stringify(ot));
-    check('... the all-data Excel shows them instead of the due-miss count (Summary, Performance by Region, Agent Full Numbers, own sheet); the in-app reports and the scorecard are unchanged', htmlSrc.includes("['Acknowledged on time',tot.ok,'#7FBA00']") && htmlSrc.includes("'SLA met rate','Reminders acknowledged on time','Productivity (updated cases)']") && htmlSrc.includes("'Cases closed','Reminders acknowledged on time','Average time to acknowledge'") && htmlSrc.includes("xlTable(wb,sub,'Reminders On Time',") && htmlSrc.includes("mpc:mpc==null?null:band(mpc,[.05,.15,.25,.4],1)"));
+    check('... the all-data Excel shows them instead of the due-miss count (Summary, Performance by Region, Agent Full Numbers, own sheet); Dec 10: the scorecard rates them too', htmlSrc.includes("['Acknowledged on time',tot.ok,'#7FBA00']") && htmlSrc.includes("'SLA met rate','Reminders acknowledged on time','Productivity (updated cases)']") && htmlSrc.includes("'Cases closed','Reminders acknowledged on time','Average time to acknowledge'") && htmlSrc.includes("xlTable(wb,sub,'Reminders On Time',") && htmlSrc.includes("{k:'ont',l:'Reminders acknowledged on time',w:25,"));   // Dec 10: the scorecard uses them too
   }
 
   // ---------- Dec 7: maintenance window time zone selector (default EST); the case shows the local time, alarms use Manila time ----------

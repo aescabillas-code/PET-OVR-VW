@@ -11,6 +11,16 @@ store = app.MongoStore("mongodb://fake", "pet") if MONGO else app.MemStore(); br
 # Dec 2: the one-time equal distribution of the active cases counts as already done on a test server (it would otherwise move
 # the test cases between agents at an unpredictable moment); tests/live_ownership_cover.js starts it over on purpose.
 store.put("config", "own2", {"done": True, "round": 99, "at": 1, "by": "live_host"})
+# Dec 9: SEED=<file.json> preloads the store ({collection: {id: doc}}) — speed checks with a real-sized database
+if os.environ.get("SEED"):
+    _seed = json.load(open(os.environ["SEED"], encoding="utf-8"))
+    _lat = fake_mongo.LAT if MONGO else None
+    if MONGO: fake_mongo.LAT = (0, 0)   # no network delay while preloading
+    for _c, _docs in _seed.items():
+        for _i, _d in _docs.items():
+            store.put(_c, _i, _d)
+    if MONGO: fake_mongo.LAT = _lat
+    del _seed
 # Dec 2: LIGHT=1 makes the store behave like a freshly started MongoDB server (no change counters in memory yet, first answer
 # from the packed copy) and answers whole-page runs the light way, as streamlit_app does when the page opens
 LIGHT = os.environ.get("LIGHT", "0") == "1"
@@ -85,5 +95,8 @@ class H(BaseHTTPRequestHandler):
                     out = {"reply": {**last[sid], "boot": None, "bootz": None}}
             else:
                 prev[sid], rerun = app.absorb(bridge, prev.get(sid), value, last.get(sid) or {}); out = {"rerun": rerun}
-        self._send(json.dumps(out), "application/json")
+        body = json.dumps(out)
+        if os.environ.get("BYTES") and len(body) > 100000:   # Dec 9: report big answers (speed checks)
+            print("answer %d KB (%s)" % (len(body) // 1024, self.path), flush=True)
+        self._send(body, "application/json")
 ThreadingHTTPServer(("127.0.0.1", int(sys.argv[2])), H).serve_forever()

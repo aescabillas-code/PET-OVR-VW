@@ -13,6 +13,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const [pb, B] = await open(); await B.evaluate(setup);
   // Nov 25: Fx Ana has no log-in -> Absent; the manager marks her present on screen A
   await A.evaluate(() => { RPT.from = '2026-11-25'; RPT.to = '2026-11-25'; openSettings(); setTabTo('reports'); rptView('perf') }); await sleep(800);
+  await A.evaluate(() => { const d = document.querySelector('[data-lazy="att"]'); if (d && !d.closest('details').open) d.closest('details').querySelector('summary').click();   /* Dec 9: the Attendance list is built when opened */ }); await sleep(400);
   const btn = await A.evaluate(() => /Mark present/.test(document.getElementById('set-body').innerHTML));
   await A.evaluate(() => attMark('Fx Ana', '2026-11-25', 'present'));
   const st = (F) => F.evaluate(() => { const f = new Date('2026-11-25T00:00:00').getTime(), t = new Date('2026-11-25T23:59:00').getTime(); return (attOf('Fx Ana', f, t).list[0] || {}).st });
