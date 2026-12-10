@@ -2002,7 +2002,8 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     A.run("COD=__cod;ATT_OFF=__ao2;STAFF=__stf2;CASES.length=0;__cs2.forEach(c=>CASES.push(c));ME={role:'manager',name:'Jeff Bote'};applyMe()");
   }
 
-    check('54 min late on a 9-hour shift counts 90%', A.run('attCr(54,540)') === 0.9 && A.run('attCr(600,540)') === 0 && A.run('attCr(0,540)') === 1);
+    check('attendance (Dec 10): a late shift counts for less — 6–15 min = 0.9, 16–30 = 0.75, 31–60 = 0.5, over 60 = 0.25; on time (within 5 min) = 1', A.run('attCr(0,540)') === 1 && A.run('attCr(5,540)') === 1 && A.run('attCr(6,540)') === 0.9 && A.run('attCr(15,540)') === 0.9 && A.run('attCr(16,540)') === 0.75 && A.run('attCr(30,540)') === 0.75 && A.run('attCr(54,540)') === 0.5 && A.run('attCr(61,540)') === 0.25 && A.run('attCr(600,540)') === 0.25);
+    check('... so lates show in the attendance percentage: 20 shifts with one 10-minute late = 99.5% → shown 99% (never rounded up to 100%), rated 4 in the scorecard', A.run('apPct(19.9/20)') === 99 && A.run('apPct(1)') === 100 && A.run('apPct(.954)') === 95 && J(A.run("JSON.stringify(scRows({rows:[{n:'X',rg:'APJ',nw:9,nwU:9,ho:0,hoU:0,upN:9,upO:0,closed:0,miss:0,ok:0,ackMs:0,ackN:0,maxMs:0,open:0,act:3,att:{sch:20,pres:20,cr:19.9,late:1,lateMin:10,abs:0,list:[]}}]})[0])")).v.att === '99% (20 of 20, 1 late)');
     check('log-in times are shown in 24-hour format like the schedule', /^\d{2}:\d{2}$/.test(A.run("attTime(fromLI(ymd(wall(Date.now()))+'T21:07'),ymd(wall(Date.now())))")) && A.run("attTime(fromLI(ymd(wall(Date.now()))+'T21:07'),ymd(wall(Date.now())))") === '21:07' && A.run("attTime(0)") === '—');
     check('the attendance list and its Excel sheet use the 24-hour time', htmlSrc.includes("${td((x.in?attTime(x.in,x.k):x.act?") && htmlSrc.includes("x.in?attTime(x.in,x.k)+(x.st==='Late'?' LATE':''):''"));
     check('a LATE tag is shown beside a late log-in time (list and Excel)', htmlSrc.includes('font-bold text-amber-700\\">LATE</span>') || htmlSrc.includes('font-bold text-amber-700">LATE</span>'));
@@ -2829,6 +2830,16 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('a case with status "Awaiting Closure Confirmation" leaves Active Cases and shows under its own tile', JSON.stringify(r.act) === '["AW-1"]' && JSON.stringify(r.aw) === '["AW-2"]' && r.tile && r.st, JSON.stringify(r));
     check('... changing the status puts it back under Active Cases', JSON.stringify(r.aw2) === '[]' && JSON.stringify(r.act2) === '["AW-1","AW-2"]', JSON.stringify(r));
   }
+  // ---------- Dec 10 (11:12): the scorecard is one list (no separation per region) ----------
+  {
+    const h = String(A.run(`(()=>{const keepS=STAFF,keepC=CASES.slice();STAFF=[{name:'Sr Apj',role:'Support',start:'06:00',end:'15:00',days:[1,1,1,1,1,1,1]},{name:'Sr Ams',role:'Support',start:'22:00',end:'07:00',days:[1,1,1,1,1,1,1]}];STAFF.forEach(p=>p.sch=mkSch(p));ensureMgrs(STAFF);STAFFLOADED=true;
+      const n=Date.now(),H=36e5,d=new Date(n+8*H),M=(o,h)=>Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()+o,h-8,10);CASES.length=0;
+      [['SR-1','Sr Apj',M(-1,9)],['SR-2','Sr Ams',M(-1,23)]].forEach(([id,w,t])=>{const c=mkCase(id,w,{});c.recv=c.ts=t;c.credit={n:w,at:t};c.wk={};c.wk[w]=[t+6e4];CASES.push(c)});
+      rptDays(7,true);PD_CACHE.clear();CIX=null;const h=scorecardHtml();STAFF=keepS;CASES.length=0;keepC.forEach(x=>CASES.push(x));PD_CACHE.clear();CIX=null;return h})()`));
+    check('scorecard (Dec 10): everyone in one list — no block per region (APJ and AMS agents side by side)', h.includes('👥 Everyone') && !h.includes('🌏 ') && h.includes('Sr Apj') && h.includes('Sr Ams') && (h.match(/class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3"/g) || []).length === 1, h.slice(0, 300));
+    check('... the POC guide no longer mentions a comparison with the POCs\' average', !h.includes("compared with the POCs' average") && h.includes('Productivity is their daily coverage'));
+  }
+
   // ---------- Dec 10: the scorecard counts reminders acknowledged on time (by the ETA) for whoever held the case ----------
   {
     const ok = J(A.run(`JSON.stringify((()=>{const keep=CASES.slice(),keepS=STAFF;STAFF=[{name:'On Amy',role:'Support',start:'06:00',end:'15:00',days:[1,1,1,1,1,1,1]}];STAFF.forEach(p=>p.sch=mkSch(p));ensureMgrs(STAFF);
