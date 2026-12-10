@@ -2260,3 +2260,12 @@ The view looks and works the same; it does less work when it opens:
   in the case's window list. Cancel adds nothing.
 - Tests: feature checks (scorecard weights and ratings, on-time count, reason pop-up); new live test
   `tests/live_mw_reason.js`.
+
+## Update — Dec 10, 2026 (11:12): scorecard as one list; lates lower the attendance percentage
+
+- **Scorecard:** everyone is in one list ("👥 Everyone", lowest score first, as before) — no separate block per region,
+  since the per-region requirements are gone. The POC guide text no longer mentions a comparison with the POCs' average.
+- **Attendance:** a late shift counts for less — **6–15 min late = 0.9** of a shift, **16–30 min = 0.75**, **31–60 min
+  = 0.5**, **over 60 min = 0.25** (within 5 min = on time = 1). Before, a late counted 1 − minutes late ÷ shift length
+  (10 min on a 9 h shift = 0.98), so the percentage still rounded to 100%. A percentage below 100% is never shown as 100%
+  (19.9 of 20 shifts = 99%). Same rule in the scorecard (agents and POCs), the productivity table and the Excel files.
