@@ -2211,3 +2211,52 @@ other screen).
     **Reminders On Time**. The Due Misses Report sheet, the in-app reports and the scorecard scoring are unchanged.
 - Tests: feature checks (region rule and boundaries, scorecard region, case table, colours, On hold, on-time reminders);
   `tests/live_export_all.js` checks the clickable numbers and graphs and the new sheets.
+
+## Update — Dec 9, 2026 (12:32): "Agent productivity & due misses" made lighter
+
+The view looks and works the same; it does less work when it opens:
+- The three collapsed lists (🕘 Attendance, 📋 Full numbers per agent, ⏰ Due misses list) are built only when opened
+  (`PERF_LAZY`, `perfLazy`). They were about 70% of the view (on a large test database: 456 KB → 139 KB of page,
+  7,400 → 2,600 elements), so every redraw and every layout of the page is cheaper. "My productivity" still opens its
+  full numbers straight away.
+- The Santa on the dashboard no longer measures the page every second while Settings is open (it forced the whole open
+  report to be laid out again each second).
+- The report's data fingerprint serialises the staff schedule at most once a second (it did so 14 times per view).
+- The history and attendance that load in the background redraw the view once when they arrive close together
+  (`repRedraw` waits 0.3 s), instead of once each.
+- Test tools: `tests/live_host.py` takes `SEED=<file.json>` (preload a real-sized database) and `BYTES=1` (report big
+  answers). New live test `tests/live_perf_speed.js`.
+
+## Update — Dec 9, 2026 (14:14): productivity on the cases the agent holds; daily coverage replaces the region check
+
+- **Productivity (count)** = updated cases, once per case per day, **only on cases the agent held at the time**: their own
+  cases, or cases temporarily assigned to them (the POC on duty). Updating a colleague's case no longer counts. For POCs,
+  their own and temporarily assigned cases count on duty or not (time on duty is no longer left out). Same rule in the
+  productivity view, the scorecard, Agent Status ("updated today") and the all-data Excel (`heldUpd`, `holdAt`,
+  `holdSegs`, `workTimes`).
+- **Daily coverage** (`coverage`): on each shift the person worked (present in attendance), of the open cases they held
+  for 2 hours or more of it (own or temporarily assigned; not Awaiting Closure Confirmation or On hold), the share they
+  updated — averaged over their shifts. E.g. held 20, updated 17 = 85%.
+- **Scorecard:** the productivity KPI is rated on daily coverage — 90%+ = 5, 80% = 4, 70% = 3, 55% = 2, below = 1 — for
+  agents and POCs. There is **no region comparison** any more (the region-average benchmark `regionAvgs` / `benchOf`
+  and the POCs' average are removed). Regions remain for grouping only.
+- The productivity table has a **Daily coverage** column (with "x of y held"); Agent Full Numbers in the all-data Excel
+  has "Daily coverage (productivity rating)"; the guide and the note explain the rule.
+
+## Update — Dec 10, 2026 (02:39): scorecard updated for the recent changes; reason for a new maintenance window
+
+- **Agent scorecard** (weights): Productivity — daily coverage **25%**; **Reminders acknowledged on time 25%** (due
+  reminders acknowledged at or before their ETA ÷ all due reminders of the cases they held: 95%+ = 5, 85% = 4, 75% = 3,
+  60% = 2) — replaces "Due misses per case"; **Follow-through 15%** (cases received that they updated ÷ received, never
+  over 100%); Time to acknowledge 10%; Reminders left unacknowledged 10%; Attendance 15%.
+- **POC scorecard**: Approval response time 20%, Requests handled on duty 10%, Hand-over queue care 10%, Productivity —
+  daily coverage 15%, Follow-through 15% (same rule, scored from 3 cases), **Reminders acknowledged on time 10%** (own
+  and temporarily assigned cases) — replaces "Due misses per case", Reminders 5%, Attendance 15%.
+- No region comparison anywhere in the scorecard; a KPI without data still shares its weight equally with the others.
+  The productivity view's "Needs attention" monitor and the Due Misses Report are unchanged.
+- **Add new maintenance window** asks for the **reason** first in a pop-up: Part Availability, Lift Availability, FE
+  Availability, Part is missing, or Others (a comment is required). The reason is shown on the add form (with
+  "Change"), saved with the new window (`reason`, `reasonNote`), written in the case history ("· Reason: …") and shown
+  in the case's window list. Cancel adds nothing.
+- Tests: feature checks (scorecard weights and ratings, on-time count, reason pop-up); new live test
+  `tests/live_mw_reason.js`.
