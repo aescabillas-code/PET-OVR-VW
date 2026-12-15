@@ -1180,7 +1180,8 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     A.run("SSN={kind:'christmas',from:'11-01',to:'12-31',snow:true,sleigh:true,tree:true,santa:true}");
     const at = d => A.run(`!!seasonNow(new Date('${d}T12:00:00').getTime())`);
     check('Christmas shows inside its dates', at('2026-11-12') === true && at('2026-12-25') === true);
-    check('and is gone on its own once the season is over (after New Year, which follows Christmas)', at('2027-01-08') === false && at('2026-10-15') === false && A.run("seasonNow(new Date('2027-01-02T12:00:00').getTime()).kind") === 'newyear');
+    check('and is gone on its own once the season is over (after New Year, which follows Christmas) — Dec 14: when the monthly themes are switched off', A.run("SSN.yr=false;!!seasonNow(new Date('2027-01-08T12:00:00').getTime())") === false && at('2026-10-15') === false && A.run("seasonNow(new Date('2027-01-02T12:00:00').getTime()).kind") === 'newyear');
+    check('... (Dec 14) by default the month’s Philippine celebration follows instead', A.run("delete SSN.yr;seasonNow(new Date('2027-01-08T12:00:00').getTime()).kind") === 'newyear' && A.run("seasonNow(new Date('2026-10-15T12:00:00').getTime()).kind") === 'halloween');
     A.run("SSN={kind:'none'}");
     check('the season can be switched off', at('2026-12-25') === false);
     A.run("SSN={kind:'christmas',from:'01-01',to:'12-31',snow:true,sleigh:true,tree:true,santa:true};STAFF=STAFF.filter(p=>!/Gift/.test(p.name));STAFF.push({name:'Gift Gina',role:'Support',start:'08:00',end:'17:00',days:[1,1,1,1,1,1,1],status:'available'})");
@@ -1270,7 +1271,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
   }
   check('announcements open like a gift with Santa springing out like a jack-in-the-box', htmlSrc.includes('function annGift()') && htmlSrc.includes('@keyframes jbJack') && htmlSrc.includes('@keyframes jbLid') && htmlSrc.includes('try{annGift()}catch(e){}'));
   check('the effects stay light: lights blink with opacity only, the sleigh moves with transform, settings are not re-read from storage every second', /@keyframes fairyTw\{0%,100%\{opacity:1\}50%\{opacity:\.22\}\}/.test(htmlSrc) && /@keyframes ssnBulb\{0%,100%\{opacity:1\}50%\{opacity:\.3\}\}/.test(htmlSrc) && !/@keyframes slRun\{[^}]*left:/.test(htmlSrc) && htmlSrc.includes('let FXOFF=null'));
-  check('the case window has Christmas elves: one sitting on the header, one writing at Case Details, one dragging gift sacks', htmlSrc.includes('function caseDeco()') && htmlSrc.includes("elfSvg('sit')") && htmlSrc.includes("elfSvg('write')") && htmlSrc.includes("elfSvg('pull')") && htmlSrc.includes('try{caseDeco()}catch(e){}'));
+  check('the case window has Christmas elves: one sitting on the header, one writing at Case Details, one dragging gift sacks', htmlSrc.includes('function caseDeco()') && htmlSrc.includes("helperSvg('sit')") && htmlSrc.includes("helperSvg('write')") && htmlSrc.includes("helperSvg('pull')") && A.run("helperSvg('sit','christmas')===elfSvg('sit')") && htmlSrc.includes('try{caseDeco()}catch(e){}'));
   check('alert pop-ups get lights and elves placed only in empty space around the card', htmlSrc.includes('function alertDeco()') && htmlSrc.includes(".ad-deco.side .ad-write{display:block}") && htmlSrc.includes(".ad-deco.below .ad-drag{display:block}") && htmlSrc.includes('.ad-deco{position:fixed;pointer-events:none'));
   check('decorations never cover text: lights get their own space in headers and the header text makes room for the elf', htmlSrc.includes('body.ssn-lights .modal-hdr{padding-bottom:24px!important}') && htmlSrc.includes('body.ssn-lights #case-body .cch{padding-top:24px}') && htmlSrc.includes('#case-modal .modal-hdr>div.flex{padding-right:70px}'));
   check('more lights: along the tiles row and on the welcome cards', htmlSrc.includes("r.className='ssn-row'") && htmlSrc.includes("${lightsOn()?fairyHtml(22,2):''}"));
@@ -2302,7 +2303,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     A.run("SSN=null");
     const k = d => A.run(`(seasonNow(new Date(${JSON.stringify(d)}))||{kind:'none'}).kind`);
     check('Christmas shows until Dec 30', k('2026-12-27T12:00:00') === 'christmas' && k('2026-12-30T12:00:00') === 'christmas');
-    check('New Year takes over by itself from Dec 31 to Jan 7', k('2026-12-31T12:00:00') === 'newyear' && k('2027-01-03T12:00:00') === 'newyear' && k('2027-01-08T12:00:00') === 'none');
+    check('New Year takes over by itself from Dec 31 to Jan 7 (Dec 14: then the January theme — still New Year, with resolutions)', k('2026-12-31T12:00:00') === 'newyear' && k('2027-01-03T12:00:00') === 'newyear' && k('2027-01-08T12:00:00') === 'newyear' && k('2027-02-03T12:00:00') === 'valentine');
     A.run("SSN=Object.assign({},SSN_DEF,{ny:false})");
     check('"Then New Year" can be switched off', k('2026-12-31T12:00:00') === 'christmas');
     A.run("SSN=null");
@@ -2829,6 +2830,50 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
       CASES.length=0;keep.forEach(x=>CASES.push(x));setDash('active');return{act,aw,aw2,act2,tile:/Awaiting Closure Confirmation/.test(tiles),st:stOf(b).includes(AWC)}})())`));
     check('a case with status "Awaiting Closure Confirmation" leaves Active Cases and shows under its own tile', JSON.stringify(r.act) === '["AW-1"]' && JSON.stringify(r.aw) === '["AW-2"]' && r.tile && r.st, JSON.stringify(r));
     check('... changing the status puts it back under Active Cases', JSON.stringify(r.aw2) === '[]' && JSON.stringify(r.act2) === '["AW-1","AW-2"]', JSON.stringify(r));
+  }
+  // ---------- Dec 14: a theme for every month; New Year's Eve countdown; coaching & role fit report ----------
+  {
+    A.run("SSN=null;FXOFF=null;localStorage.removeItem('pat_fx_off')");
+    const k = d => A.run(`(seasonNow(new Date(${JSON.stringify(d)}))||{kind:'none'}).kind`);
+    const months = ['2027-01-20', '2027-02-10', '2027-03-10', '2027-04-10', '2027-05-10', '2027-06-10', '2027-07-10', '2027-08-10', '2027-09-10', '2027-10-10', '2027-11-10', '2027-12-10'].map(d => k(d + 'T12:00:00'));
+    check('Dec 14: a Philippine celebration every month by default — Jan New Year (resolutions), Feb hearts & cupids, Mar Women’s Month, Apr Summer, May Flores de Mayo, Jun Pride Month, Jul Tag-ulan, Aug Buwan ng Wika, Sep Ber months, Oct Halloween, Nov–Dec Christmas', JSON.stringify(months) === JSON.stringify(['newyear', 'valentine', 'women', 'summer', 'flores', 'pride', 'rainy', 'wika', 'ber', 'halloween', 'christmas', 'christmas']), JSON.stringify(months));
+    A.run("SSN={kind:'calendar'}");
+    check('... "Every month" picks the month’s theme too (New Year from Dec 31)', k('2027-05-03T12:00:00') === 'flores' && k('2026-12-31T12:00:00') === 'newyear' && k('2027-03-03T12:00:00') === 'women');
+    A.run("SSN={kind:'valentine',from:'02-01',to:'02-29'}");
+    check('... a single theme can still be chosen with its own dates', k('2027-02-03T12:00:00') === 'valentine' && k('2027-03-03T12:00:00') === 'none');
+    const kinds = ['newyear', 'valentine', 'women', 'summer', 'flores', 'pride', 'rainy', 'wika', 'ber', 'halloween'];
+    const all = J(A.run(`JSON.stringify(${JSON.stringify(kinds)}.map(k=>({k,ch:charSvg(k),cr:crossSvg(k),h:helperSvg('sit',k)+helperSvg('write',k)+helperSvg('pull',k),it:itemSvg(k),art:TART[k]?TART[k]():'ny',css:thCss(k),vine:vineFor(k),who:TH[k].who,L:TH[k].L})))`));
+    check('every theme has every Christmas element: a character on the Due tile (waving like Santa), its own list, a parade over the cases table, helpers (sit / write / pull) and the things they carry, corner art, lights / garland / stripes and a login border', all.every(x => x.ch.includes('s-arm') && x.ch.includes('viewBox="0 0 120 140"') && x.cr.startsWith('<svg viewBox="0 0 450 128"') && x.cr.includes('s-arm') && (x.h.match(/<svg/g) || []).length === 3 && !x.h.includes('ssg-green') && x.it.includes('viewBox="0 0 54 54"') && x.art && x.css.includes('.ssn-fairy i') && x.css.includes('#ssn-garland') && x.vine.startsWith('<svg') && x.who && x.L), all.filter(x => !(x.ch.includes('s-arm') && x.cr.includes('s-arm'))).map(x => x.k).join());
+    check('... Baby New Year replaces Santa with the Resolution List; Cupid reminds about the due reminders in February', all[0].who === 'Baby New Year' && all[0].L === 'Resolution List' && all[1].who === 'Cupid' && all[1].L === 'Cupid’s List' && all[4].who === 'Reyna Elena' && all[5].L === 'Rainbow List');
+    // what the character says, per theme (Christmas keeps Santa's words)
+    A.run("SSN={kind:'calendar'};ME={role:'agent',name:'Haina Azuela'};applyMe()");
+    const say = (d, js) => A.run(`(()=>{const k0=SIM_OFFSET,T=new Date(${JSON.stringify(d)}).getTime();SIM_OFFSET=0;const _d=Date.now;Date.now=()=>T;try{return ${js}}finally{Date.now=_d;SIM_OFFSET=k0}})()`);
+    const fb = say('2027-02-10T12:00:00+08:00', "nlJoinMsg(['Kenjie Locsin'],new Map([['Kenjie Locsin',2]]))+' | '+NV().off('Kenjie Locsin',true)+' | '+nlList.call(null)");
+    check('... in February Cupid puts the owners on Cupid’s List and takes them off when the due reminders are cleared', /Cupid’s List/.test(fb) && /Kenjie Locsin 2x/.test(fb) && /off the Cupid’s List/.test(fb), fb);
+    const nyb = say('2027-01-02T12:00:00+08:00', "nlJoinMsg(['Kenjie Locsin'],new Map())+' | '+NV().all('Kenjie Locsin',true)");
+    check('... on New Year it is a New Year’s resolution list', /Resolution List/.test(nyb) && /resolution/.test(nyb) && /2027/.test(nyb), nyb);
+    const xb = say('2026-12-10T12:00:00+08:00', "nlJoinMsg(['Kenjie Locsin'],new Map())+' | '+NV().off('Kenjie Locsin',true)");
+    check('... at Christmas Santa’s words are unchanged', xb === 'Ho ho ho! 🎅 Kenjie Locsin, you have been listed on my Naughty List 📜 — due reminders reached! | ✨ Kenjie Locsin is off the Naughty List — due reminders cleared! 🎁', xb);
+    const card = say('2027-02-10T12:00:00+08:00', "xmasCard()");
+    check('... the corner below Agent Status: the theme’s picture, the agents’ names on hearts, and a countdown to Valentine’s Day', card.includes('th-art') && card.includes('th-i') && card.includes('id="xm-cd"') && card.includes('Countdown to Valentine’s Day') && A.run('cdMode()') !== undefined);
+    const fl = say('2027-05-31T12:00:00+08:00', "thPhase('flores')+'|'+thPhase('ber')");
+    check('... on the big day it greets instead of counting down (Santacruzan on May 31)', fl.startsWith('day|cd'), fl);
+    check('... the whole set follows the settings switches, and the Settings tab lists the monthly themes', A.run("SSN_DRAFT=null;SSN=null;ME={role:'manager',name:'Jeff Bote'};seasonTab()").includes('Then a monthly Philippine celebration') && A.run("seasonTab()").includes('Cupid with the Cupid’s List') && A.run("seasonTab()").includes('Preview the New Year countdown'));
+    check('... a new month swaps the decorations (character on the tile, helpers, parade)', htmlSrc.includes('if(kOld!==k)thSwap()') && htmlSrc.includes('function thSwap()'));
+    // New Year's Eve: 10-second countdown from 11:59:50 PM (Manila), then fireworks and "Welcome <year>"
+    check('New Year’s Eve (Dec 14): the countdown starts at 11:59:50 PM (10 seconds before midnight, Manila time) and counts 10 → 1', htmlSrc.includes("if(ph==='eve'&&!NYC.iv){const T=nyTarget(),ms=T-(+simNow());if(ms<=11000&&ms>0)nyCountStart(T)}") && htmlSrc.includes('if(ms>10000){') && htmlSrc.includes('const n=Math.ceil(ms/1000)'));
+    A.run("localStorage.removeItem('pat_nyw');window.__fw=0;fwShow=ms=>{window.__fw=ms}");
+    const w1 = say('2027-01-01T00:00:01+08:00', "(nyWelcome(true,true),String(localStorage.getItem('pat_nyw')))");
+    check('... at midnight: fireworks and a “Welcome 2027” pop-up, once (it is remembered)', w1 === '2027' && A.run('window.__fw') === 60000 && A.run("document.getElementById('ssn-nyw')&&1") !== undefined);
+    check('... the pop-up closes by itself (25 s) or with “Cheers!”, and alerts / reminders stay above it', htmlSrc.includes('nyWelcome.t=setTimeout(nyWelcomeClose,25000)') && htmlSrc.includes('#ssn-nyw{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:75') && /id="rem-pop"[^>]*z-\[76\]/.test(htmlSrc));
+    A.run("SSN=null;ME={role:'agent',name:'Haina Azuela'};applyMe()");
+    // coaching & role fit: managers and the developer only
+    check('coaching & role fit (Dec 14): only managers and the developer get the tab', !A.run("ME={role:'agent',name:'Haina Azuela'};RPT.view='dash';reportsTab()").includes('Coaching & role fit') && A.run("ME={role:'manager',name:'Jeff Bote'};RPT.view='dash';reportsTab()").includes('Coaching & role fit') && A.run("ME={role:'agent',name:'Haina Azuela'};fitHtml()").includes('Only managers'));
+    const q = J(A.run(`JSON.stringify({ok:noteQ('ok',false).q,thin:noteQ('called FE',false).q,good:noteQ('Called FE Juan at 10:30, part 123-456 ships tomorrow; next update after the ETA 3 PM',false).q,dup:noteQ('Called FE Juan at 10:30, part 123-456 ships tomorrow; next update after the ETA 3 PM',true).q,ds:docStats([{txt:'waiting for parts from vendor',kind:'note'},{txt:'waiting for parts from vendor',kind:'note'},{txt:'ok',kind:'note'}])})`));
+    check('... documentation quality: vague notes score low, a full note (what happened, what is next, when) scores high, copy-pasted notes lose points', q.ok <= 20 && q.thin < 60 && q.good >= 90 && q.dup < q.good && q.ds.n === 3 && q.ds.dup === 67 && q.ds.vague === 33, JSON.stringify(q));
+    const fr = J(A.run(`JSON.stringify((()=>{const r={n:'Fit Amy',nw:10,ho:0,nwU:4,hoU:0,ok:2,miss:6,open:2,ackMs:3*36e5*8,ackN:8,att:{sch:10,pres:8,cr:7.4,late:2,abs:2},cov:{sh:8,H:40,U:20,avg:.5}};const x=fitRow(r,{f:0,t:Date.now(),ev:[]},new Map([['Fit Amy',[{txt:'ok',ts:1,kind:'note'},{txt:'done',ts:2,kind:'note'}]]]));return{o:x.overall,st:x.st.l,f:x.flags.map(f=>f[0]),p:x.prof.t,fit:x.fit.map(f=>f.v),d:x.d}})())`));
+    check('... an agent with thin notes, missed reminders, slow acknowledgements, low coverage and lates is flagged with the reasons and a profile', fr.st.includes('action plan') && JSON.stringify(fr.f) === JSON.stringify(['doc', 'upd', 'ont', 'resp', 'att']) && /Struggling/.test(fr.p) && fr.fit.length === 2, JSON.stringify(fr));
+    A.run("ME={role:'agent',name:'Haina Azuela'};applyMe()");
   }
   // ---------- Dec 10 (11:12): the scorecard is one list (no separation per region) ----------
   {
