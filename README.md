@@ -2269,3 +2269,43 @@ The view looks and works the same; it does less work when it opens:
   = 0.5**, **over 60 min = 0.25** (within 5 min = on time = 1). Before, a late counted 1 − minutes late ÷ shift length
   (10 min on a 9 h shift = 0.98), so the percentage still rounded to 100%. A percentage below 100% is never shown as 100%
   (19.9 of 20 shifts = 99%). Same rule in the scorecard (agents and POCs), the productivity table and the Excel files.
+
+## Update — Dec 14, 2026 (14:09): a theme for every month; New Year's Eve countdown; coaching & role fit report
+
+- **Monthly themes (Philippine celebrations).** After Christmas the month's theme shows by itself (Settings → Theme →
+  Christmas → "Then a monthly Philippine celebration", on by default; "🇵🇭 Every month" or any single theme can also be
+  chosen). Every Christmas element has its own version in each theme: the character on the Due tile and his list, the
+  parade over the cases table (every 10 minutes), helpers in the case window and the alert pop-ups with the things they
+  carry, the character popping out of the announcement gift, the corner with a countdown and the agents' names below
+  Agent Status, lights / garland / section stripes, falling things and the login page border.
+
+  | Month | Theme | Character on the Due tile · list | Parade |
+  |---|---|---|---|
+  | Jan (from Dec 31) | 🎆 New Year | Baby New Year · Resolution List | "Happy New Year" jeepney |
+  | Feb | 💘 Love Month | Cupid · Cupid's List | Cupid on a cloud pulled by doves |
+  | Mar | 💜 Women's Month | Ate Lakas · To-Do List | "Happy Women's Month" jeepney |
+  | Apr | 🏖 Summer | Kuya Sunny · Sunburn List | banca with seagulls |
+  | May | 🌸 Flores de Mayo | Reyna Elena · Wilting List | Santacruzan arch with sagala |
+  | Jun | 🌈 Pride Month | Bahaghari · Rainbow List | "Love is Love" jeepney |
+  | Jul | ☔ Tag-ulan & Nutrition Month | Ulan · Rain Check List | paper boats in the rain |
+  | Aug | 📜 Buwan ng Wika | Mang Juan · Listahan | "Mabuhay! Buwan ng Wika" jeepney |
+  | Sep | ⭐ Ber months | Batang Karoling · Karoling List | carolers with parols |
+  | Oct | 🎃 Halloween & Undas | Bruhita · Boo List | witch's broom with bats |
+  | Nov–Dec | 🎄 Christmas (unchanged) | Santa · Naughty List | sleigh |
+
+  Countdowns in the corner: Valentine's Day, International Women's Day, Araw ng Kagitingan, Santacruzan (May 31), the Pride
+  March (last Saturday of June), Buwan ng Wika, National Heroes Day, Christmas, Halloween. Christmas is exactly as before.
+- **New Year's Eve:** at **11:59:50 PM (Manila)** a big 10 → 1 countdown shows on the dashboard, then fireworks and a
+  **"Welcome 2027!"** pop-up (once; closes with "Cheers!" or after 25 s). It is drawn over the page — nothing reloads and
+  work goes on; reminder / mention / announcement pop-ups stay above it. Settings → Theme has "⏱ Preview the New Year
+  countdown". Fireworks and the banner stay Dec 31 – Jan 7; the rest of January keeps the New Year theme with resolutions.
+- **Coaching & role fit** (Reports, **managers and the developer only**): for each agent in the period — 📝 documentation
+  quality (notes written when completing reminders and checklist items: length, saying what is next, dates / numbers,
+  vague or copy-pasted notes), 🔄 updates (daily coverage), ⏰ reminders on time (and still open), ⚡ responsiveness
+  (time to acknowledge due reminders; for POCs also transfer answers) and 📅 attendance. It flags who is not performing
+  (🚩 action plan / ⚠ coaching / ✅ performing) with the reasons, gives a profile (e.g. All-rounder, Fast responder,
+  Thorough documenter, Busy hands, Attendance risk), the fit for the Agent and the POC role, coaching tips and the weakest
+  notes. Agents and POCs do not see the tab.
+- Nothing changed in saving, realtime updates, the attendance log-in or alerts.
+- Tests: `tests/live_themes.js` (every theme, the countdown at 11:59:50 PM with a fake clock, the report's access);
+  `tests/test_delta.py` page budget 910 KB.
