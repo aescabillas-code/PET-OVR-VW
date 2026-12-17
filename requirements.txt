@@ -1,4 +1,7 @@
-streamlit>=1.37
-pymongo[srv]>=4.6
+# Dec 17: versions kept in the range the app was built and tested on. The Dec 17 restart installed whatever was newest
+# (Streamlit 1.68 on a new server engine, pymongo 4.20) and the app then loaded its data slowly or not at all.
+streamlit>=1.50,<1.58
+pymongo>=4.6,<4.17
+dnspython>=2.3
 certifi
 python-dotenv>=1.0

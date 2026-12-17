@@ -35,7 +35,19 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import quote_plus
 
 ROOT = pathlib.Path(__file__).resolve().parent
-SECRET_KEYS = ("MONGO_URI", "MONGODB_URI", "MONGODB_PASSWORD", "MONGO_PASSWORD", "MONGO_DB", "MONGODB_DB", "PET_APP_PASSWORD")
+SECRET_KEYS = ("MONGO_URI", "MONGODB_URI", "MONGODB_PASSWORD", "MONGO_PASSWORD", "MONGO_DB", "MONGODB_DB", "PET_APP_PASSWORD",
+               "PET_FRAGMENTS")
+
+
+def use_fragments() -> bool:
+    """Dec 17 (app not loading after the Dec 17 reboot): the reboot installed a new Streamlit (1.68, Python 3.14). There
+    every message from the page was refused with "The fragment with id ... does not exist anymore", so no answer — and no
+    data from the database — ever reached the page (the data is sent in those quick partial runs). The app now uses
+    whole-page runs by default, which work the same on every Streamlit version (as before Dec 1; a little more work on the
+    server per message). PET_FRAGMENTS = "1" in the app's Secrets turns the quicker partial runs back on."""
+    # Dec 17 (12:26): the logs show only a few of these warnings (after each restart, from pages opened before it), not
+    # one per message, so the partial runs do work: they stay ON (as Dec 14-16). PET_FRAGMENTS = "0" turns them off.
+    return str(os.environ.get("PET_FRAGMENTS", "")).strip().lower() not in ("0", "off", "false", "no")
 BOOT_WAIT_S = 2.0                       # Dec 2: the first answer waits at most this long for the packed first-answer data
 BOOT_STALE_S = 600                      # ... and uses a packed copy up to this old (the page fetches what changed at once)
 BOOT_LIMIT = 3000                       # documents per collection sent with the first render
@@ -409,7 +421,14 @@ class MongoStore(MemStore):
                 pass
         self.lock = threading.RLock()
         self.uri, self.dbname = uri, dbname
-        self.client = MongoClient(uri, **opts)
+        try:
+            self.client = MongoClient(uri, **opts)
+        except Exception as ex:  # noqa: BLE001
+            # Dec 17: a newer pymongo can refuse a tuning option (the Dec 17 restart installed pymongo 4.20 on Python 3.14);
+            # then connect with only what is needed (timeouts and Atlas TLS) instead of falling back to memory (no data)
+            log_line(f"MongoDB client options refused ({ex.__class__.__name__}: {mask_secrets(str(ex))[:200]}) - retrying with basic options")
+            basic = {k: v for k, v in opts.items() if k in ("serverSelectionTimeoutMS", "connectTimeoutMS", "tlsCAFile")}
+            self.client = MongoClient(uri, **basic)
         self.down_since: Optional[float] = None   # set while MongoDB is unreachable; cleared by the first success
         self.last_error: Optional[str] = None
         self._probe_at = 0.0
@@ -452,6 +471,7 @@ class MongoStore(MemStore):
     def _ok(self) -> None:
         if self.down_since is not None:
             self.recovered += 1
+            log_line("MongoDB connection is back")
             with self.lock:                        # data may have changed while we could not see it: re-read everything
                 self._vers_at = 0.0
                 self._reads.clear()
@@ -461,6 +481,7 @@ class MongoStore(MemStore):
     def _fail(self, ex: BaseException) -> None:
         if self.down_since is None:
             self.down_since = time.monotonic()
+            log_line(f"MongoDB not answering: {ex.__class__.__name__}: {mask_secrets(str(ex))[:200]}")   # Dec 17: in the app's log
         self.last_error = f"{ex.__class__.__name__}: {str(ex)[:160]}"
 
     def _run(self, fn):
@@ -781,19 +802,40 @@ class MongoStore(MemStore):
         return out
 
 
+def mask_secrets(msg: str) -> str:
+    for secret in {os.environ.get("MONGODB_PASSWORD", ""), os.environ.get("MONGO_PASSWORD", "")} - {""}:
+        msg = msg.replace(secret, "***").replace(quote_plus(secret), "***")
+    return re.sub(r"(mongodb(?:\+srv)?://[^:/@\s]+):[^@\s]+@", r"\1:***@", msg)
+
+
+def log_line(text: str) -> None:
+    """Dec 17: one line in the app's log (Streamlit Cloud > Manage app > logs), so database problems can be seen there."""
+    try:
+        print(f"[PAT] {text}", flush=True)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def make_store() -> Tuple[MemStore, Optional[str]]:
     """Return (store, error). A network problem does not fall back to memory any more: MongoStore starts in
     "reconnecting" mode and recovers by itself. Only a configuration problem (wrong password, bad connection string,
     pymongo missing) falls back to MemStore."""
     uri, dbname, problem = mongo_settings()
     if problem:
+        log_line("Storage: NOT connected - " + problem)
         return MemStore(), problem + " Data will NOT be saved."
     try:
-        return MongoStore(uri, dbname), None
+        st0 = MongoStore(uri, dbname)
+        try:
+            import pymongo
+            pv = pymongo.version
+        except Exception:  # noqa: BLE001
+            pv = "?"
+        log_line(f"Storage: MongoDB database '{dbname}' (pymongo {pv})" + (f" - not answering yet: {st0.last_error}" if st0.down_since is not None else " - connected"))
+        return st0, None
     except Exception as ex:  # noqa: BLE001
-        msg = f"{ex.__class__.__name__}: {str(ex)}"
-        for secret in {os.environ.get("MONGODB_PASSWORD", ""), os.environ.get("MONGO_PASSWORD", "")} - {""}:
-            msg = msg.replace(secret, "***").replace(quote_plus(secret), "***")
+        msg = mask_secrets(f"{ex.__class__.__name__}: {str(ex)}")
+        log_line("Storage: NOT connected - " + msg[:300])
         return MemStore(), (f"MongoDB not reachable ({msg[:200]}). Check the password and that your IP address is allowed in "
                             "Atlas > Network Access. Data will NOT be saved.")
 
@@ -1638,7 +1680,7 @@ def main() -> None:
     # Speed: the browser talks to the server about once a second. Inside a fragment, each of those messages re-runs only
     # this small part of the page (not the whole script, sidebar and styles), so answers come back faster and nothing on the
     # page is redrawn. Older Streamlit versions without fragments simply run the whole script, exactly as before.
-    frag = getattr(st, "fragment", None) or getattr(st, "experimental_fragment", None)
+    frag = (getattr(st, "fragment", None) or getattr(st, "experimental_fragment", None)) if use_fragments() else None
     if frag is not None:
         st.session_state["_pet_full"] = True       # Dec 2: this is a whole-page run (opening, reconnecting, sidebar button)
         frag(lambda: _bridge_run(st, component, bridge))()
@@ -1670,8 +1712,12 @@ def _bridge_run(st, component, bridge: "Bridge", in_fragment: bool = True) -> No
     # app's frame is. Anything slow before it — answering a waiting message, reading what changed from the database, waiting
     # for the first-answer data — kept the screen completely white. In such a run the frame is now drawn at once with what
     # is already in memory; the page's next message (about a second later, in the quick partial runs) gets the rest.
-    full = bool(st.session_state.get("_pet_full")) or not in_fragment
+    # Dec 17: without partial runs only the page's first run of a session is the quick "frame first" run; the next runs
+    # answer and read the database as usual (before, every whole-page run was a light one and the data never came)
+    full = bool(st.session_state.get("_pet_full")) or (not in_fragment and not st.session_state.get("_pet_open"))
     st.session_state["_pet_full"] = False
+    if not in_fragment:
+        st.session_state["_pet_open"] = True
     # Speed: the message the browser just sent is already in the session state when this run starts. Handling it before
     # the page is drawn puts the answer into this same run (one run per request instead of two). If it is not there,
     # the lines below still handle it exactly as before.
