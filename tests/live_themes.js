@@ -39,7 +39,7 @@ const SHOTS = process.argv[3] || '';
   // New Year's Eve: the countdown from 11:59:50 PM and "Welcome 2027"
   {
     const { ctx, p, A } = await open('2026-12-31T23:59:30+08:00');
-    await A.evaluate(() => localStorage.removeItem('pat_nyw'));
+    await A.evaluate(() => { localStorage.removeItem('pat_nyw'); window.__spk = []; const sp = window.speechSynthesis; if (sp) { sp.speak = u => { window.__spk.push(u.text); const e = document.querySelector('#ssn-nycd b'); (window.__sync = window.__sync || []).push([u.text, e ? e.textContent : '', NYC.T - Date.now()]) } } window.__ac = 0; const AC = window.AudioContext; if (AC) { const o = AC.prototype.createOscillator; AC.prototype.createOscillator = function () { window.__ac++; return o.apply(this, arguments) } } VOL = .8 });
     await p.clock.pauseAt(new Date('2026-12-31T23:59:45+08:00')); await p.clock.runFor(4000); await sleep(300);   // 11:59:49 PM
     const b0 = await A.evaluate(() => ({ cd: !!document.getElementById('ssn-nycd'), k: thKind() }));
     check('New Year’s Eve: nothing yet at 11:59:49 PM', !b0.cd && b0.k === 'newyear', b0);
@@ -53,6 +53,11 @@ const SHOTS = process.argv[3] || '';
     await p.clock.runFor(5500); await sleep(300);   // 00:00:00.7
     const b3 = await A.evaluate(() => { const w = document.getElementById('ssn-nyw'); return { cd: !!document.getElementById('ssn-nycd'), w: w ? w.textContent : '', fw: !!document.getElementById('ssn-fw'), saved: localStorage.getItem('pat_nyw'), body: document.body.className } });
     check('... at midnight: fireworks and the “Welcome 2027!” pop-up (remembered, so it shows once)', !b3.cd && /Welcome 2027!/.test(b3.w) && b3.fw && b3.saved === '2027', b3);
+    await p.clock.runFor(3000); await sleep(300);   // the crowd speaks ~1 s after midnight; effects are made a second at a time
+    const snd = await A.evaluate(() => ({ spk: window.__spk, ac: window.__ac, sync: window.__sync }));
+    const W = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'], bad = (snd.sync || []).filter(([t, shown, ms]) => { const k = W.indexOf(t); if (k < 1) return false; return !(ms <= k * 1000 + 300 && ms > (k - 1) * 1000) });
+    check('... (Dec 16, 14:10) the voice keeps time with the screen: each number is said within 0.3 s before it shows and never after the next one shows', snd.sync && snd.sync.filter(x => W.indexOf(x[0]) > 0).length === 10 && !bad.length, { bad, sync: snd.sync });
+    check('... (Dec 16) sounds: a voice counted 10 → 1, then fireworks / horns were played and the crowd shouted “Happy New Year! Welcome 2027!”', ['ten', 'nine', 'eight', 'seven', 'six', 'five', 'four', 'three', 'two', 'one'].every(n => snd.spk.includes(n)) && snd.spk.includes('Welcome twenty twenty-seven!') && snd.spk.includes('Happy New Year!') && snd.ac > 15, snd);
     if (SHOTS) { await p.clock.runFor(1200); await sleep(300); await p.screenshot({ path: `${SHOTS}/ny_welcome.png` }); }
     check('... the dashboard kept working underneath during the countdown (no reload)', await A.evaluate(() => typeof render === 'function' && !!document.getElementById('stats')), true);
     const rp = await A.evaluate(() => { const r = document.getElementById('rem-pop'), w = document.getElementById('ssn-nyw'); return [+getComputedStyle(r).zIndex, +getComputedStyle(w).zIndex] });
