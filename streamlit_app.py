@@ -35,7 +35,17 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import quote_plus
 
 ROOT = pathlib.Path(__file__).resolve().parent
-SECRET_KEYS = ("MONGO_URI", "MONGODB_URI", "MONGODB_PASSWORD", "MONGO_PASSWORD", "MONGO_DB", "MONGODB_DB", "PET_APP_PASSWORD")
+SECRET_KEYS = ("MONGO_URI", "MONGODB_URI", "MONGODB_PASSWORD", "MONGO_PASSWORD", "MONGO_DB", "MONGODB_DB", "PET_APP_PASSWORD",
+               "PET_FRAGMENTS")
+
+
+def use_fragments() -> bool:
+    """Dec 17 (app not loading after the Dec 17 reboot): the reboot installed a new Streamlit (1.68, Python 3.14). There
+    every message from the page was refused with "The fragment with id ... does not exist anymore", so no answer — and no
+    data from the database — ever reached the page (the data is sent in those quick partial runs). The app now uses
+    whole-page runs by default, which work the same on every Streamlit version (as before Dec 1; a little more work on the
+    server per message). PET_FRAGMENTS = "1" in the app's Secrets turns the quicker partial runs back on."""
+    return str(os.environ.get("PET_FRAGMENTS", "")).strip().lower() in ("1", "on", "true", "yes")
 BOOT_WAIT_S = 2.0                       # Dec 2: the first answer waits at most this long for the packed first-answer data
 BOOT_STALE_S = 600                      # ... and uses a packed copy up to this old (the page fetches what changed at once)
 BOOT_LIMIT = 3000                       # documents per collection sent with the first render
@@ -1638,7 +1648,7 @@ def main() -> None:
     # Speed: the browser talks to the server about once a second. Inside a fragment, each of those messages re-runs only
     # this small part of the page (not the whole script, sidebar and styles), so answers come back faster and nothing on the
     # page is redrawn. Older Streamlit versions without fragments simply run the whole script, exactly as before.
-    frag = getattr(st, "fragment", None) or getattr(st, "experimental_fragment", None)
+    frag = (getattr(st, "fragment", None) or getattr(st, "experimental_fragment", None)) if use_fragments() else None
     if frag is not None:
         st.session_state["_pet_full"] = True       # Dec 2: this is a whole-page run (opening, reconnecting, sidebar button)
         frag(lambda: _bridge_run(st, component, bridge))()
@@ -1670,8 +1680,12 @@ def _bridge_run(st, component, bridge: "Bridge", in_fragment: bool = True) -> No
     # app's frame is. Anything slow before it — answering a waiting message, reading what changed from the database, waiting
     # for the first-answer data — kept the screen completely white. In such a run the frame is now drawn at once with what
     # is already in memory; the page's next message (about a second later, in the quick partial runs) gets the rest.
-    full = bool(st.session_state.get("_pet_full")) or not in_fragment
+    # Dec 17: without partial runs only the page's first run of a session is the quick "frame first" run; the next runs
+    # answer and read the database as usual (before, every whole-page run was a light one and the data never came)
+    full = bool(st.session_state.get("_pet_full")) or (not in_fragment and not st.session_state.get("_pet_open"))
     st.session_state["_pet_full"] = False
+    if not in_fragment:
+        st.session_state["_pet_open"] = True
     # Speed: the message the browser just sent is already in the session state when this run starts. Handling it before
     # the page is drawn puts the answer into this same run (one run per request instead of two). If it is not there,
     # the lines below still handle it exactly as before.

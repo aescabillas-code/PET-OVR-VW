@@ -2351,3 +2351,15 @@ The view looks and works the same; it does less work when it opens:
 - **The case window's top bar stays in view:** priority, SLA, case ID, **severity** and **case status** stay pinned at
   the top of the case window while scrolling down to the checklist and history (desktop and phone).
 - Saving, realtime updates, attendance log-in and alerts unchanged.
+
+## Fix — Dec 17, 2026 (11:54): app not loading data after the reboot ("The fragment with id … does not exist anymore")
+
+- The Dec 17 reboot installed a new Streamlit (1.68.0 on Python 3.14). There, the quick partial runs ("fragments") that carry
+  every answer and all data from the database were refused ("The fragment with id … does not exist anymore"), so the page
+  got no data.
+- `streamlit_app.py` now uses **whole-page runs** by default (as before Dec 1), which work on every Streamlit version. Only
+  the first run of a page is the quick "frame first" one; every next run answers the page and reads the database.
+- The partial runs can be turned back on with `PET_FRAGMENTS = "1"` in the app's Secrets (only if they work on the
+  installed Streamlit).
+- Nothing else changed (saving, realtime updates, attendance log-in, alerts). Test: `tests/test_frame.py`
+  (`test_whole_page_runs_load_the_data_without_fragments`).
