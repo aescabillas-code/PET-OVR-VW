@@ -2379,3 +2379,13 @@ The view looks and works the same; it does less work when it opens:
   background tab sends once a minute). It is harmless; it stops when that tab is closed or refreshed. The
   "Expected ASGI message 'http.response.start'" lines come from Streamlit's own server and do not affect the app.
 - Tests: fake cursors in `tests/fake_mongo.py` and `tests/test_mongo_cache.py` accept `batch_size`.
+
+## Fix — Dec 17, 2026 (13:20): login team photo missing
+
+- The newer Streamlit (1.57+, new Starlette / Uvicorn server) failed to send the login pictures, which the app served as
+  separate files ("Exception in ASGI application … Expected ASGI message 'http.response.start'" in the log), so the photo
+  was blank. On that server the pictures now stay inside the page, as they are in `web/pet_station.html`; on the older
+  server they are still separate files. `PET_SPLIT_IMAGES = "1"` / `"0"` in Secrets forces either way.
+- Tests: `tests/test_delta.py` checks both ways.
+- 13:23: the pictures now always stay inside the page (not only when the new server is detected); `PET_SPLIT_IMAGES = "1"`
+  sends them as separate files again.

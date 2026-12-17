@@ -36,7 +36,7 @@ from urllib.parse import quote_plus
 
 ROOT = pathlib.Path(__file__).resolve().parent
 SECRET_KEYS = ("MONGO_URI", "MONGODB_URI", "MONGODB_PASSWORD", "MONGO_PASSWORD", "MONGO_DB", "MONGODB_DB", "PET_APP_PASSWORD",
-               "PET_FRAGMENTS")
+               "PET_FRAGMENTS", "PET_SPLIT_IMAGES")
 
 
 def use_fragments() -> bool:
@@ -1568,6 +1568,17 @@ def _strip_notes(html: str) -> str:
         return html
 
 
+def split_images() -> bool:
+    """Dec 17 (login photo missing): the newer Streamlit (1.57+ on its new Starlette / Uvicorn server) failed to send the
+    login pictures as separate files ("Expected ASGI message 'http.response.start'" in the log), so the team photo was
+    blank. The pictures now always stay inside the page (as they are in web/pet_station.html), whatever Streamlit runs the
+    app. PET_SPLIT_IMAGES = "1" in Secrets sends them as separate files again (a little faster opening on the old server)."""
+    v = str(os.environ.get("PET_SPLIT_IMAGES", "")).strip().lower()
+    if v in ("1", "on", "true", "yes"):
+        return True
+    return False   # Dec 17 (13:23): always inside the page unless PET_SPLIT_IMAGES = "1" (works on every Streamlit server)
+
+
 def build_frontend() -> str:
     """Write the component page (the app HTML with the shim injected) and return its directory."""
     global APP_BUILD
@@ -1591,7 +1602,8 @@ def build_frontend() -> str:
             fp.write_bytes(raw)
         ver = hmac.new(b"v", raw, "sha1").hexdigest()[:10]
         return f'{tag}loading="lazy" decoding="async" src="{name}?v={ver}"'
-    page = re.sub(r'(<img id="landing-img(?:-m)?"[^>]*?)src="data:(image/[a-z+]+);base64,([A-Za-z0-9+/=]+)"', _pull, page)
+    if split_images():
+        page = re.sub(r'(<img id="landing-img(?:-m)?"[^>]*?)src="data:(image/[a-z+]+);base64,([A-Za-z0-9+/=]+)"', _pull, page)
     f = d / "index.html"
     if not f.exists() or f.read_text(encoding="utf-8") != page:
         f.write_text(page, encoding="utf-8")
