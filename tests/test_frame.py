@@ -254,3 +254,86 @@ def test_older_page_cannot_hold_the_ownership_lease():
     assert "ok" in res["r2"] and st.get("cases", "K1")["owner"] == "A"
     b.handle({"cid": "new", "tick": 1, "b": "newbuild0001", "reqs": [dict(lease, id="r3", a={"c": "config", "id": "eoslease", "data": {"id": "new", "until": 1}})]})
     assert "ok" in b.reply({"cid": "new", "tick": 1})["res"]["r3"] and st.get("config", "eoslease")["id"] == "new"
+
+
+def test_whole_page_runs_load_the_data_without_fragments():
+    """Dec 17: with partial runs off (the default since the Dec 17 reboot on Streamlit 1.68), only the first run of a page is
+    the quick in-memory one; the next runs answer the page's messages and read the database — the data reaches the page."""
+    import os
+    import streamlit_app as app
+    os.environ.pop("PET_FRAGMENTS", None)
+    assert app.use_fragments() is True                     # Dec 17 (12:26): partial runs stay on by default
+    os.environ["PET_FRAGMENTS"] = "0"
+    assert app.use_fragments() is False
+    os.environ.pop("PET_FRAGMENTS", None)
+    st0 = app.MemStore()
+    st0.put("cases", "K1", {"owner": "A"})
+    b = app.Bridge(st0)
+    b._rewarm = lambda: None
+
+    class St:
+        def __init__(self):
+            self.session_state = {}
+            self.reruns = 0
+
+        def rerun(self, scope=None):
+            if scope == "fragment":
+                raise RuntimeError("not in a fragment")
+            self.reruns += 1
+            raise type("RerunException", (Exception,), {})()
+
+    st = St()
+    seen = []
+
+    def component(reply=None, key=None, default=None):
+        seen.append(reply)
+        return st.session_state.get("pet_station")
+
+    app._bridge_run(st, component, b, in_fragment=False)          # opening: frame first
+    assert st.session_state.get("_pet_open") is True
+    get = {"id": "g1", "op": "get", "a": {"c": "cases", "id": "K1"}}
+    st.session_state["pet_station"] = {"cid": "p1", "tick": 1, "reqs": [get]}
+    try:
+        app._bridge_run(st, component, b, in_fragment=False)      # the page's message: answered in this run
+    except Exception as ex:  # noqa: BLE001
+        assert "Rerun" in ex.__class__.__name__
+    res = seen[-1].get("res") or {}
+    assert "g1" in res and "err" not in res["g1"], seen[-1]
+
+
+
+def test_mongodb_connects_when_a_client_option_is_refused(monkeypatch, capsys):
+    """Dec 17: a newer pymongo refusing one of the tuning options must not leave the app without its database (memory
+    store, no data): it connects again with the basic options, and the app's log says what happened."""
+    import sys, types
+    import streamlit_app as app
+    seen = []
+
+    class Admin:
+        def command(self, *_a, **_k):
+            return {"ok": 1}
+
+    class Client:
+        def __init__(self, uri, **opts):
+            seen.append(dict(opts))
+            if "waitQueueTimeoutMS" in opts:
+                raise TypeError("unknown option waitQueueTimeoutMS")
+            self.admin = Admin()
+
+        def __getitem__(self, name):
+            return types.SimpleNamespace(__getitem__=lambda self, n: None)
+
+    class Db(dict):
+        def __missing__(self, k):
+            return types.SimpleNamespace(find=lambda *a, **k: [], find_one=lambda *a, **k: None)
+
+    Client.__getitem__ = lambda self, name: Db()
+    fake = types.ModuleType("pymongo"); fake.MongoClient = Client; fake.version = "4.20.3"
+    monkeypatch.setitem(sys.modules, "pymongo", fake)
+    monkeypatch.setenv("MONGO_URI", "mongodb+srv://user:secretpw@cluster0.example.mongodb.net/")
+    monkeypatch.setattr(app.threading.Thread, "start", lambda self: None)
+    store, err = app.make_store()
+    assert err is None and store.kind == "mongodb"
+    assert "waitQueueTimeoutMS" in seen[0] and "waitQueueTimeoutMS" not in seen[1] and "serverSelectionTimeoutMS" in seen[1]
+    out = capsys.readouterr().out
+    assert "[PAT] MongoDB client options refused" in out and "[PAT] Storage: MongoDB database" in out and "secretpw" not in out
