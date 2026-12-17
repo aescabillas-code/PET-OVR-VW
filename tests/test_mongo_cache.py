@@ -20,6 +20,9 @@ class Cursor(list):
     def limit(self, n):
         return Cursor(self[:n])
 
+    def batch_size(self, n):          # Dec 17: like pymongo
+        return self
+
 
 class Coll:
     def __init__(self):

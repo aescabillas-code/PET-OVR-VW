@@ -46,6 +46,9 @@ class Cursor(list):
             f, d = f[0]
         return Cursor(sorted(self, key=lambda r: (r.get(f) is None, r.get(f) if r.get(f) is not None else 0), reverse=d < 0))
 
+    def batch_size(self, n):          # Dec 17: like pymongo (only how many documents come per round trip)
+        return self
+
     def limit(self, n):
         return Cursor(self[:n]) if n else self
 
