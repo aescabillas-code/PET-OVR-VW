@@ -79,7 +79,11 @@ class HistoryAndFirstLoad(unittest.TestCase):
 class FastOpening(unittest.TestCase):
     def test_login_pictures_are_separate_cached_files_and_styles_are_prebuilt(self):
         import pathlib
-        d = pathlib.Path(app.build_frontend())
+        os.environ["PET_SPLIT_IMAGES"] = "1"
+        try:
+            d = pathlib.Path(app.build_frontend())
+        finally:
+            os.environ.pop("PET_SPLIT_IMAGES", None)
         page = (d / "index.html").read_text(encoding="utf-8")
         self.assertTrue((d / "landing-img.webp").exists() and (d / "landing-img-m.webp").exists())
         self.assertNotIn('id="landing-img" alt="PAT, Partner Engagement Team" draggable="false" src="data:', page)
@@ -87,3 +91,16 @@ class FastOpening(unittest.TestCase):
         self.assertNotIn("cdn.tailwindcss.com", page)          # styles are pre-built, nothing compiles in the browser
         self.assertIn('<style id="tw-static">', page)
         self.assertNotIn('xlsx.full.min.js"></script>', page)  # Excel tools load only when needed
+
+    def test_login_pictures_stay_inside_the_page_on_the_new_streamlit_server(self):
+        """Dec 17: Streamlit's new server failed to send the separate picture files (blank team photo): there they stay in
+        the page."""
+        import pathlib
+        os.environ["PET_SPLIT_IMAGES"] = "0"
+        try:
+            d = pathlib.Path(app.build_frontend())
+        finally:
+            os.environ.pop("PET_SPLIT_IMAGES", None)
+        page = (d / "index.html").read_text(encoding="utf-8")
+        self.assertIn('<img id="landing-img" alt="PAT, Partner Engagement Team" draggable="false" src="data:image/webp;base64,', page)
+        self.assertIn('<img id="landing-img-m" alt="" aria-hidden="true" draggable="false" src="data:image/webp;base64,', page)
