@@ -2309,3 +2309,45 @@ The view looks and works the same; it does less work when it opens:
 - Nothing changed in saving, realtime updates, the attendance log-in or alerts.
 - Tests: `tests/live_themes.js` (every theme, the countdown at 11:59:50 PM with a fake clock, the report's access);
   `tests/test_delta.py` page budget 910 KB.
+
+## Update — Dec 16, 2026 (07:48): New Year sounds every year; covers; POC "temporary reassignment care"; off-hours not counted; MW pop-up
+
+- **New Year sounds:** from 11:59:50 PM on Dec 31 a voice counts **10 → 1** (with a tick each second); at midnight the
+  "Welcome <year>!" pop-up comes with **fireworks** (whistle, bang, crackle), **party horns** and a **crowd** shouting
+  "Happy New Year! Welcome <year>!". All made in the browser (no sound files). "Cheers!" stops it. Silent when the screen's
+  volume is 0, in Do not disturb, or with Settings → Theme → "🔊 New Year sounds on my screen" off. Browsers only play
+  sound on a screen that was clicked at least once since it was opened.
+- **Every year:** the countdown now runs every Dec 31 for the coming year (2027, 2028, …) whatever theme is set — not only
+  when the New Year theme is on. It does not run when the theme is set to Off or effects are hidden on that screen.
+- **Temporary reassignment to the POC on duty:** also for an owner marked **Absent on the schedule**, and for an owner whose
+  shift already ended when the alarm / window start falls in their OFF / PTO day that has not started yet (e.g. tomorrow
+  OFF, window at 1 AM) — it is now covered 3 h 30 min / 1 h before as intended, not only once the OFF day starts.
+- **POC scorecard:** "Hand-over queue care" is removed (no hand-over). New KPI **Temporary reassignment care** (10%): of
+  the cases temporarily reassigned to the POC, the share they attended while they had them (alarm / window start
+  acknowledged, reminder completed or any update) before the case moved on or went back to the owner.
+- **Due misses / time to acknowledge:** a reminder that fell due outside the work hours of the person it counts for (after
+  their shift, rest day, PTO) is not counted against them (shown "not counted" in the list and the Excel files). One due on
+  shift but acknowledged after the shift counts only the time on shift. Applies to agents and POCs (scorecard, productivity,
+  coaching report).
+- **Maintenance window pop-up:** "Later" now counts only for the person who clicked it and only for that window start.
+  Before, the owner's "Later" hid the pop-up for everyone (POC on duty, cover, managers) and also for the next window.
+- Saving, realtime updates, attendance log-in and alerts unchanged.
+
+## Update — Dec 16, 2026 (14:10): New Year countdown voice in time with the screen; clear "Welcome twenty twenty-seven"
+
+- **Countdown voice in sync:** each number is said just before it shows on screen (by how long that computer's voice takes
+  to start, measured on every number). A number still being said is cut off when the next one is due and a late one is
+  skipped, so the voice never falls behind (before, the numbers queued up: "nine" while 7 showed). A reminder being read
+  out is never cut off.
+- **Clear voice after the countdown:** one voice (the best English voice on the computer), normal pitch and speed — the
+  raised pitch and the mix of different voices sounded broken. It says "Happy New Year!" then "Welcome twenty
+  twenty-seven!" (years as words, every year: "twenty twenty-eight", …). Fireworks, horns and cheering are turned down
+  while it speaks and are made a second at a time (before, hundreds of sounds started at once and could crackle).
+
+## Update — Dec 17, 2026 (06:34): dates in checklist times; pinned case top bar
+
+- **Checklist times show the date:** "Added by … · Dec 17, 6:34 AM · Completed by … · Dec 17, 9:10 AM", also for
+  acknowledged / edited items and the "Reminder completed – …" note (the year shows only when it is not this year).
+- **The case window's top bar stays in view:** priority, SLA, case ID, **severity** and **case status** stay pinned at
+  the top of the case window while scrolling down to the checklist and history (desktop and phone).
+- Saving, realtime updates, attendance log-in and alerts unchanged.
