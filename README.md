@@ -2343,23 +2343,3 @@ The view looks and works the same; it does less work when it opens:
   raised pitch and the mix of different voices sounded broken. It says "Happy New Year!" then "Welcome twenty
   twenty-seven!" (years as words, every year: "twenty twenty-eight", …). Fireworks, horns and cheering are turned down
   while it speaks and are made a second at a time (before, hundreds of sounds started at once and could crackle).
-
-## Update — Dec 17, 2026 (06:34): dates in checklist times; pinned case top bar
-
-- **Checklist times show the date:** "Added by … · Dec 17, 6:34 AM · Completed by … · Dec 17, 9:10 AM", also for
-  acknowledged / edited items and the "Reminder completed – …" note (the year shows only when it is not this year).
-- **The case window's top bar stays in view:** priority, SLA, case ID, **severity** and **case status** stay pinned at
-  the top of the case window while scrolling down to the checklist and history (desktop and phone).
-- Saving, realtime updates, attendance log-in and alerts unchanged.
-
-## Fix — Dec 17, 2026 (11:54): app not loading data after the reboot ("The fragment with id … does not exist anymore")
-
-- The Dec 17 reboot installed a new Streamlit (1.68.0 on Python 3.14). There, the quick partial runs ("fragments") that carry
-  every answer and all data from the database were refused ("The fragment with id … does not exist anymore"), so the page
-  got no data.
-- `streamlit_app.py` now uses **whole-page runs** by default (as before Dec 1), which work on every Streamlit version. Only
-  the first run of a page is the quick "frame first" one; every next run answers the page and reads the database.
-- The partial runs can be turned back on with `PET_FRAGMENTS = "1"` in the app's Secrets (only if they work on the
-  installed Streamlit).
-- Nothing else changed (saving, realtime updates, attendance log-in, alerts). Test: `tests/test_frame.py`
-  (`test_whole_page_runs_load_the_data_without_fragments`).
