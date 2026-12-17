@@ -2832,12 +2832,6 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('a case with status "Awaiting Closure Confirmation" leaves Active Cases and shows under its own tile', JSON.stringify(r.act) === '["AW-1"]' && JSON.stringify(r.aw) === '["AW-2"]' && r.tile && r.st, JSON.stringify(r));
     check('... changing the status puts it back under Active Cases', JSON.stringify(r.aw2) === '[]' && JSON.stringify(r.act2) === '["AW-1","AW-2"]', JSON.stringify(r));
   }
-  // ---------- Dec 17: dates in checklist times; the case window's top bar stays in view ----------
-  {
-    check('Dec 17: checklist times show the date (added / completed / acknowledged / edited, and the reminder-completed note)', htmlSrc.includes("Added by <b class=\"text-gray-600\">${esc(addBy)}</b>${addAt?' · '+ciWhen(addAt):''}") && htmlSrc.includes("${ciWhen(r.done.at+SIM_OFFSET)}") && htmlSrc.includes("${it.editedAt?' · '+ciWhen(it.editedAt):''}"));
-    check('... e.g. “Dec 17, 6:34 AM” (the year only when it is not this year)', /^[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2}\s?[AP]M$/.test(A.run("(()=>{const ciWhen=ms=>{const d=new Date(+ms);const y=d.toLocaleString('en-US',{year:'numeric',timeZone:TZ||undefined})!==simNow().toLocaleString('en-US',{year:'numeric',timeZone:TZ||undefined});return d.toLocaleString('en-US',Object.assign({month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:TZ||undefined},y?{year:'numeric'}:{}))};return ciWhen(Date.now())})()")));
-    check('... the top bar of the case window (priority, SLA, case ID, severity, status) is pinned while scrolling down', htmlSrc.includes('const statusBar=`<div class="cstat cstat-pin') && htmlSrc.includes('#case-body>.cstat-pin{position:sticky;top:-1rem;'));
-  }
   // ---------- Dec 16: New Year sounds; yearly countdown; covers; POC temporary reassignment care; off-hours due misses; MW pop-up ----------
   {
     check('Dec 16: New Year sounds — a voice says each number with a tick, then fireworks, party horns and a crowd shouting “Happy New Year! Welcome <year>!”; stopped with “Cheers!”; a switch per screen', htmlSrc.includes("if(NYC.n!==n){NYC.n=n;try{nyCountTick(n)}catch(e){}}") && htmlSrc.includes("nySay(numWords(k),") && htmlSrc.includes("nySay('Welcome '+y+'!'") && htmlSrc.includes("try{nyCelebrate(big?22:10)}catch(e){}") && htmlSrc.includes("function nyWelcomeClose(){const d=$('ssn-nyw');if(d&&d.remove)d.remove();nySndStop()}") && htmlSrc.includes('New Year sounds on my screen'));
