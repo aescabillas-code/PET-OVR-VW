@@ -1984,16 +1984,16 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
       A.run('window.__D=' + JSON.stringify({ rows: [row('Sc Cora', { nw: 2, ho: 2, nwU: 2, hoU: 2, upN: 2, upO: 2, act: 2, att: { sch: 5, pres: 5, cr: 5, late: 0, lateMin: 0, abs: 0, list: [] } }), row('Sc Dan', { nw: 1, upN: 1, upO: 5, act: 2 }), row('Sc Agent', { nw: 20, ho: 10, upN: 18, upO: 10, act: 5 }), row('Sc Agent2', { nw: 10, upN: 10, act: 5 })], ev: [] }) + ';__D.f=Date.now()-30*36e5;__D.t=Date.now();__D.allEv=[{own:HOQ,T:Date.now()-5*36e5},{own:HOQ,T:Date.now()-36e5},{own:"Sc Agent",T:Date.now()-5*36e5}];window.__R=scRows(__D)');
       const R = n => J(A.run(`JSON.stringify((({r,score,rt,v,coord,duty,W})=>({score,rt,v,coord,duty,keys:W?W.map(m=>m.k):null}))(__R.find(x=>x.r.n==='${n}')))`));
       const c = R('Sc Cora'), d = R('Sc Dan'), a = R('Sc Agent');
-      check('coordinators get the coordinator scorecard; agents keep theirs (Dec 10: reminders acknowledged on time instead of due misses per case)', c.coord === true && JSON.stringify(c.keys) === '["resp","hand","hoq","prod","rate","ont","rem","att"]' && !a.coord && a.keys === null && A.run("SCWC.reduce((a,m)=>a+m.w,0)") === 100, c.keys);
+      check('coordinators get the coordinator scorecard; agents keep theirs (Dec 10: reminders acknowledged on time instead of due misses per case)', c.coord === true && JSON.stringify(c.keys) === '["resp","hand","tmpc","prod","rate","ont","rem","att"]' && !a.coord && a.keys === null && A.run("SCWC.reduce((a,m)=>a+m.w,0)") === 100, c.keys);
       check('... approval response time: average of the requests they answered during their duty (4 and 8 min → 6 min → 4)', c.duty.ans === 2 && Math.round(c.duty.resp / 6e4) === 6 && c.rt.resp === 4, c.duty);
       check('... requests handled on duty: 2 of the 3 made during the duty (one answered by someone else; the one before the duty not counted) → 1', c.duty.req === 3 && c.rt.hand === 1 && c.v.hand.includes('2 of 3'), c.v.hand);
-      check('... hand-over queue care: reminders past due on queue cases during the duty only (1 of 2; agent-owned not counted → rating 4)', c.duty.hoq === 1 && c.rt.hoq === 4, c.duty);
+      check('... (Dec 16) the hand-over queue care KPI is gone (no hand-over); temporary reassignment care takes its place (no covers here → no data, weight shared)', c.duty.hoq === undefined && c.rt.tmpc === null && c.v.tmpc === '—' && !A.run("JSON.stringify(SCWC)").includes('Hand-over queue'), c.duty);
       check('... productivity (Dec 9): rated on their daily coverage, not compared with the POCs\' average', !String(c.v.prod).includes('avg') && (c.rt.prod === null ? c.v.prod === '—' : /% \(\d+ of \d+ held cases updated/.test(c.v.prod)), c.v.prod);
       check('... follow-through scored from 3 cases; below that it is left out (weight shared)', c.rt.rate === 5 && d.rt.rate === null && d.v.rate.includes('under 3 cases'), JSON.stringify([c.rt.rate, c.v.rate, d.rt.rate, d.v.rate]));
-      check('... a coordinator with no duty in the period has no duty ratings and needs 3 cases for a score', d.duty === null && d.rt.resp === null && d.rt.hoq === null && d.score === null);
+      check('... a coordinator with no duty in the period has no duty ratings and needs 3 cases for a score', d.duty === null && d.rt.resp === null && d.rt.tmpc === null && d.score === null);
       check('... overall score shown for the coordinator on duty', typeof c.score === 'number' && c.score >= 1 && c.score <= 5);
       const card = A.run("scCard(Object.assign(__R.find(x=>x.r.n==='Sc Cora'),{trend:[null,null,null,null]}))");
-      check('... the card says "Coordinator scorecard" and lists the coordinator KPIs', card.includes('POC scorecard') && card.includes('Approval response time') && card.includes('Hand-over queue care'));
+      check('... the card says "Coordinator scorecard" and lists the coordinator KPIs', card.includes('POC scorecard') && card.includes('Approval response time') && card.includes('Temporary reassignment care') && !card.includes('Hand-over queue care'));
       check('... the score guide and the Excel file include the coordinator table / sheet', htmlSrc.includes('${scTable(SCWC)}') && htmlSrc.includes("'POC scorecard','PAT · POC scorecard"));
       A.run("COORDS=__co;COD=__cod2;CASES.length=0;__scc.forEach(c=>CASES.push(c))");
       check('tool tiles: the original look, a little smaller (easy to click)', !htmlSrc.includes('.tl-tile{display:inline-grid') && htmlSrc.includes('.tl-tiles{grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:9px}') && htmlSrc.includes('.tl-tile .em{font-size:23px}'));
@@ -2374,7 +2374,8 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('owner opens the case: the pop-up shows', opn('Mw Amy', 'MW-1') === true);
     A.run('mwqLater()');
     check('... after the owner clicks Later it no longer pops up for that case (saved with the case)', opn('Mw Amy', 'MW-1') === false && opn('Mw Amy', 'MW-1') === false && A.run("!!getCase('MW-1').mwLater&&CX.includes('mwLater')") === true);
-    check('... nor for someone else viewing it while it stays with that owner', opn('Jeff Bote', 'MW-1') === false);
+    check('... (Dec 16) but someone else viewing it (POC on duty, cover, manager) still gets the pop-up — the owner’s Later is theirs only', opn('Jeff Bote', 'MW-1') === true);
+    A.run('mwqClose()');
     hand('MW-1', 'Mw Ben');
     check('... handed over to another agent: it pops up again for the new owner', opn('Mw Ben', 'MW-1') === true);
     A.run('mwqClose()');
@@ -2831,6 +2832,55 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('a case with status "Awaiting Closure Confirmation" leaves Active Cases and shows under its own tile', JSON.stringify(r.act) === '["AW-1"]' && JSON.stringify(r.aw) === '["AW-2"]' && r.tile && r.st, JSON.stringify(r));
     check('... changing the status puts it back under Active Cases', JSON.stringify(r.aw2) === '[]' && JSON.stringify(r.act2) === '["AW-1","AW-2"]', JSON.stringify(r));
   }
+  // ---------- Dec 16: New Year sounds; yearly countdown; covers; POC temporary reassignment care; off-hours due misses; MW pop-up ----------
+  {
+    check('Dec 16: New Year sounds — a voice says each number with a tick, then fireworks, party horns and a crowd shouting “Happy New Year! Welcome <year>!”; stopped with “Cheers!”; a switch per screen', htmlSrc.includes("if(NYC.n!==n){NYC.n=n;try{nyCountTick(n)}catch(e){}}") && htmlSrc.includes("nySay(numWords(k),") && htmlSrc.includes("nySay('Welcome '+y+'!'") && htmlSrc.includes("try{nyCelebrate(big?22:10)}catch(e){}") && htmlSrc.includes("function nyWelcomeClose(){const d=$('ssn-nyw');if(d&&d.remove)d.remove();nySndStop()}") && htmlSrc.includes('New Year sounds on my screen'));
+    A.run("window.__spk=[];window.speechSynthesis={speak:u=>__spk.push(u.text),cancel:()=>{},getVoices:()=>[]};window.SpeechSynthesisUtterance=function(t){this.text=t};VOL=.8");
+    A.run("(()=>{const st=setTimeout;setTimeout=f=>{f();return 0};try{nyCountSnd(3);nyCelebrate(1)}finally{setTimeout=st}})()");
+    const spk = J(A.run('JSON.stringify(__spk)'));
+    check('... the countdown voice says the number, and the crowd shouts Happy New Year and Welcome to the coming year', spk[0] === 'three' && spk.includes('Happy New Year!') && spk.some(x => /^Welcome twenty [a-z-]+!$/.test(x)), spk);
+    check('Dec 16 (14:10): the year is said as words — “twenty twenty-seven”, not “two zero two seven”', A.run("[2027,2028,2030,2045,2100,2005].map(yearWords).join('|')") === 'twenty twenty-seven|twenty twenty-eight|twenty thirty|twenty forty-five|twenty-one hundred|two thousand five');
+    check('... one clear voice at normal pitch (no raised pitch / random voices), effects turned down while it speaks, sounds made a second at a time', htmlSrc.includes("u.rate=o.rate||1;u.pitch=1;") && htmlSrc.includes("function nyDuck(on)") && htmlSrc.includes("if(until<end)nyAt(step,700)") && !htmlSrc.includes("pitch:1.4"));
+    check('... the countdown voice keeps time with the screen: each number is said just before it shows (by the measured voice start-up time), a late one is skipped and a number still being said is cut when the next is due', htmlSrc.includes("if(NYC.vn>=1&&ms<=NYC.vn*1000+lead)") && htmlSrc.includes("if(NYS.q>0){speechSynthesis.cancel();"));
+    A.run("__spk=[];localStorage.setItem('pat_nysnd','off');nyCountSnd(2)");
+    check('... silent when the New Year sounds are switched off on this screen', J(A.run('JSON.stringify(__spk)')).length === 0);
+    A.run("localStorage.removeItem('pat_nysnd')");
+    const yr = d => A.run(`(()=>{const _d=Date.now,T=new Date(${JSON.stringify(d)}).getTime();Date.now=()=>T;try{return nyYear()+'|'+(nyTarget()===new Date('${String(+d.slice(0, 4) + 1)}-01-01T00:00:00+08:00').getTime())}finally{Date.now=_d}})()`);
+    check('... yearly: on Dec 31 it counts down to and welcomes the coming year (2027, 2028, 2030…)', yr('2026-12-31T23:59:55+08:00') === '2027|true' && yr('2027-12-31T23:59:55+08:00') === '2028|true' && yr('2029-12-31T23:59:55+08:00') === '2030|true');
+    check('... and it runs whatever monthly / single theme is set (not when the theme is Off or effects are hidden on that screen)', htmlSrc.includes("if(!off&&!(cfg&&cfg.kind==='none')&&nyPhase()==='eve'&&!NYC.iv)") && htmlSrc.indexOf("nyPhase()==='eve'&&!NYC.iv") < htmlSrc.indexOf("const c=off?null:seasonNow();if(!c||c.kind!=='newyear')"));
+    // covers: Absent on the schedule; OFF day not started yet
+    {
+      const H = 36e5;
+      A.run(`(()=>{window.__cvS=STAFF;window.__cvC=CASES.slice();window.__cvCo=COORDS.slice();const W=wall(Date.now()),k0=dkey(W),k1=dkey(new Date(W.getFullYear(),W.getMonth(),W.getDate()+1)),h=W.getHours(),sl=(a,b)=>pad(a)+':00-'+pad(b)+':00';
+        const all=h=>{const m={};for(let i=-2;i<4;i++){const D=new Date(W.getFullYear(),W.getMonth(),W.getDate()+i);m[dkey(D)]=h}return m};
+        STAFF=[{name:'Cv Owner',role:'Support',start:'00:00',end:'00:00',days:[1,1,1,1,1,1,1],msch:all('OFF')},{name:'Cv Poc',role:'Support',start:'00:00',end:'00:00',days:[1,1,1,1,1,1,1],msch:all('00:00-00:00')},{name:'Cv Abs',role:'Support',days:[1,1,1,1,1,1,1],msch:all('Absent')},{name:'Cv Eve',role:'Support',days:[1,1,1,1,1,1,1],msch:Object.assign(all('OFF'),{[k0]:sl((h+22)%24,(h+23)%24)})}];STAFF.forEach(p=>p.sch=mkSch(p));COORDS=['Cv Poc'];CASES.length=0;
+        const mk=(id,own,at)=>{const c=mkCase(id,own,{});c.items=[{id:'i1',text:'Call',done:false,rem:{at:at-SIM_OFFSET,text:'Call',by:own}}];CASES.push(c);return c};
+        mk('CV-1','Cv Owner',Date.now()+40*6e4);mk('CV-2','Cv Abs',Date.now()+40*6e4);mk('CV-3','Cv Eve',Date.now()+40*6e4);coverTick(+simNow())})()`);
+      const cv = J(A.run("JSON.stringify(['CV-1','CV-2','CV-3'].map(i=>{const t=coverOf(getCase(i));return t?t.n:''}))"));
+      check('Dec 16 covers: alarm coming up while the owner is OFF → temporarily reassigned to the POC on duty; also for an owner marked Absent on the schedule', cv[0] === 'Cv Poc' && cv[1] === 'Cv Poc', cv);
+      check('... and for an owner whose shift ended before the OFF day starts (not on shift now, the alarm falls in OFF time)', htmlSrc.includes('if(away||!ownerOn){const tr=caseTrigs('), cv);
+      A.run("STAFF=__cvS;COORDS=__cvCo;CASES.length=0;__cvC.forEach(c=>CASES.push(c))");
+    }
+    // POC temporary reassignment care
+    {
+      const H = 36e5;
+      A.run(`(()=>{window.__tcC=CASES.slice();CASES.length=0;const now=Date.now(),H=36e5;const mk=(id,a,b,work)=>{const c=mkCase(id,'Tc Own',{});c.log=[{ts:now-a,action:'Temporary ownership assigned',by:'System',details:'Tc Own is on OFF and the case has an alarm: temporarily given to Tc Poc (POC on duty).'}];if(b)c.log.push({ts:now-b,action:'Temporary ownership ended',by:'System',details:'back'});if(work)c.log.push({ts:now-work,action:'Reminder completed',by:'Tc Poc',details:'Call'});CASES.push(c)};
+        mk('TC-1',5*H,2*H,3*H);mk('TC-2',6*H,4*H,0);mk('TC-3',8*H,7*H,1*H)})()`);
+      const tc = J(A.run("JSON.stringify((({n,a})=>({n,a}))(tmpCare('Tc Poc',Date.now()-24*36e5,Date.now())))"));
+      check('Dec 16 POC scorecard: temporary reassignment care = covers they attended while they had the case (1 of 3: one untouched, one updated only after it went back)', tc.n === 3 && tc.a === 1, JSON.stringify(tc)+A.run("JSON.stringify(CASES.map(c=>tmpTimeline(c)))"));
+      A.run("CASES.length=0;__tcC.forEach(c=>CASES.push(c))");
+    }
+    // due misses outside work hours
+    {
+      A.run(`(()=>{window.__oS=STAFF;window.__oC=CASES.slice();CASES.length=0;const W=wall(Date.now()),m={},h=W.getHours();for(let i=-3;i<2;i++){const D=new Date(W.getFullYear(),W.getMonth(),W.getDate()+i);m[dkey(D)]=pad((h+20)%24)+':00-'+pad((h+22)%24)+':00'}
+        STAFF=[{name:'Oh Amy',role:'Support',days:[1,1,1,1,1,1,1],msch:m}];STAFF.forEach(p=>p.sch=mkSch(p));const c=mkCase('OH-1','Oh Amy',{});const T=Date.now()-60*6e4;c.items=[{id:'i1',text:'Call',done:false,rem:{at:T-SIM_OFFSET,text:'Call',by:'Oh Amy',fired:true}}];CASES.push(c);CIX=null;PD_CACHE&&PD_CACHE.clear&&PD_CACHE.clear()})()`);
+      const oh = J(A.run("JSON.stringify((()=>{const ev=dueEvents(Date.now()-864e5,Date.now()).filter(e=>e.c.id==='OH-1');const P=perfCompute(Date.now()-864e5,Date.now()).rows.find(r=>r.n==='Oh Amy')||{};return{off:ev.map(e=>e.off),miss:P.miss,open:P.open,offN:P.offN}})())"));
+      check('Dec 16: a reminder that fell due outside the agent’s work hours is not counted against them (no due miss, not open in their numbers)', oh.off[0] === true && !oh.miss && !oh.open && oh.offN === 1, oh);
+      check('... one due on shift but acknowledged after the shift counts only the time on shift; the lists / Excel say “not counted” for off-hours ones', htmlSrc.includes('ackW=Math.max(0,sh.en-T)+') && htmlSrc.includes("const d=e.ackW!=null?e.ackW:") && htmlSrc.includes("’s work hours — not counted."));
+      A.run("STAFF=__oS;CASES.length=0;__oC.forEach(c=>CASES.push(c));CIX=null");
+    }
+    check('Dec 16 maintenance window pop-up: “Later” is per person and per window start — a new window that passes asks again', htmlSrc.includes("+'|'+(mwStart(c)||0)},mwLaterOn=c=>") && htmlSrc.includes("profileKey(canon(c.mwLater.by||''))===profileKey(canon(SIM_USER||ME.name||''))"));
+  }
   // ---------- Dec 14: a theme for every month; New Year's Eve countdown; coaching & role fit report ----------
   {
     A.run("SSN=null;FXOFF=null;localStorage.removeItem('pat_fx_off')");
@@ -2861,7 +2911,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('... the whole set follows the settings switches, and the Settings tab lists the monthly themes', A.run("SSN_DRAFT=null;SSN=null;ME={role:'manager',name:'Jeff Bote'};seasonTab()").includes('Then a monthly Philippine celebration') && A.run("seasonTab()").includes('Cupid with the Cupid’s List') && A.run("seasonTab()").includes('Preview the New Year countdown'));
     check('... a new month swaps the decorations (character on the tile, helpers, parade)', htmlSrc.includes('if(kOld!==k)thSwap()') && htmlSrc.includes('function thSwap()'));
     // New Year's Eve: 10-second countdown from 11:59:50 PM (Manila), then fireworks and "Welcome <year>"
-    check('New Year’s Eve (Dec 14): the countdown starts at 11:59:50 PM (10 seconds before midnight, Manila time) and counts 10 → 1', htmlSrc.includes("if(ph==='eve'&&!NYC.iv){const T=nyTarget(),ms=T-(+simNow());if(ms<=11000&&ms>0)nyCountStart(T)}") && htmlSrc.includes('if(ms>10000){') && htmlSrc.includes('const n=Math.ceil(ms/1000)'));
+    check('New Year’s Eve (Dec 14): the countdown starts at 11:59:50 PM (10 seconds before midnight, Manila time) and counts 10 → 1', htmlSrc.includes("nyPhase()==='eve'&&!NYC.iv){const T=nyTarget(),ms=T-(+simNow());if(ms<=11000&&ms>0)nyCountStart(T)}") && htmlSrc.includes('if(ms>10000){') && htmlSrc.includes('const n=Math.ceil(ms/1000)'));
     A.run("localStorage.removeItem('pat_nyw');window.__fw=0;fwShow=ms=>{window.__fw=ms}");
     const w1 = say('2027-01-01T00:00:01+08:00', "(nyWelcome(true,true),String(localStorage.getItem('pat_nyw')))");
     check('... at midnight: fireworks and a “Welcome 2027” pop-up, once (it is remembered)', w1 === '2027' && A.run('window.__fw') === 60000 && A.run("document.getElementById('ssn-nyw')&&1") !== undefined);
