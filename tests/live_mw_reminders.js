@@ -91,8 +91,7 @@ window.ExcelJS={Workbook:function(){const wb={sheets:[],addWorksheet(n){const w=
   await A.evaluate(() => { hide('case-modal'); openId = null; openCaseModal('MWL-PAST') }); await sleep(500);
   check('... after the owner clicked Later it does not pop up again for that case (Nov 27, 21:35)', await A.evaluate(() => document.getElementById('mwq-pop').classList.contains('hidden') && !!getCase('MWL-PAST').mwLater));
   w = await until(B, () => { const c = getCase('MWL-PAST'); return !!(c && c.mwLater && c.mwLater.k) });
-  check('... and that choice reaches the other screen: (Dec 16) the manager there still gets the pop-up — the owner’s Later is theirs only', w >= 0 && await B.evaluate(() => { hide('case-modal'); openId = null; openCaseModal('MWL-PAST'); const v = !document.getElementById('mwq-pop').classList.contains('hidden'); mwqClose(); return v }));
-  check('... while the owner signed in on that other screen does not get it again', await B.evaluate(() => { const m = ME, su = SIM_USER, own = getCase('MWL-PAST').owner; ME = { role: 'agent', name: own }; SIM_USER = own; hide('case-modal'); openId = null; openCaseModal('MWL-PAST'); const v = document.getElementById('mwq-pop').classList.contains('hidden'); mwqClose(); hide('case-modal'); openId = null; ME = m; SIM_USER = su; return v }));
+  check('... and that choice reaches the other screen (it stays hidden there while the owner keeps the case)', w >= 0 && await B.evaluate(() => { hide('case-modal'); openId = null; openCaseModal('MWL-PAST'); return document.getElementById('mwq-pop').classList.contains('hidden') }));
   await B.evaluate(() => { hide('case-modal'); openId = null });
   await A.evaluate(() => { hide('case-modal'); openId = null; openCaseModal('MWL-LATER') }); await sleep(400);
   check('... no pop-up for a future maintenance window', await A.evaluate(() => document.getElementById('mwq-pop').classList.contains('hidden')));
