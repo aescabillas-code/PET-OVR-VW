@@ -2838,11 +2838,13 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
       return{tile:vsTile(c),row:vsCaseRow(c),csr:vsTile(k)+vsCaseRow(k),shelf:toolShelf(c),cx:CX.includes('vendor')&&CX.includes('site')&&CXD.vendor===null&&CXD.site===null,doc:Object.keys(fullDoc({...c,items:[],orders:[]})).filter(x=>x==='vendor'||x==='site')}})())`));
     check('Dec 19: a "Vendor Selector" tile (no "cost" in its name) on Tools for this case, showing the chosen vendor', /Vendor Selector/.test(v.tile) && /Barrister USA/.test(v.tile) && !/cost/i.test(v.tile.replace(/<span class="tl-tip">[\s\S]*?<\/span>/, '')) && v.tile.includes("vsOpen('VS-9')") && v.shelf.includes('vs-tile'), v.tile);
     check('... the case details show the vendor (estimate in USD, who, when) and the site', /Barrister USA/.test(v.row) && v.row.includes('$259.70 USD') && v.row.includes('TX, 75001, United States') && /Ana/.test(v.row));
-    check('... not on CSR cases', v.csr === '');
+    check('Dec 19 (17:59): ... on every case, CSR cases too', /vs-tile/.test(v.csr) && /Vendor/.test(v.csr));
+    check('... the first tool on the shelf, before the link tools', A.run(`(()=>{const c={id:'VS-7',caseType:'aruba',arubaNo:'A1'},k=TOOLS;TOOLS=[{id:'t1',name:'Link tool',url:'https://example.com/{id}',types:[ctype(c)]}];const h=toolShelf(c);TOOLS=k;return h.indexOf('vs-tile')>=0&&h.indexOf('vs-tile')<h.indexOf('Link tool')})()`) === true);
+    check('... its rate card is in Settings → Timezone and Data (managers and the developer), not a tab of the pop-up', htmlSrc.includes('${acctSection()}${casesSection()}${vsRatesSection()}${cacheSection()}') && htmlSrc.includes("function vsRatesSection(){if(ME.role!=='manager')return '';"));
     check('... the vendor and the site are saved with the case', v.cx && v.doc.join() === 'vendor,site', v);
-    check('... the selector code is not in the page (fetched from the server when first opened, so the page opens as fast as before)', !htmlSrc.includes('root.RC=') && htmlSrc.includes("window.__petVendor('vendor_code')"));
+    check('... the selector code and the rate card are added by the server at the very end of the page (after the app starts), not fetched through the data connection', !htmlSrc.includes('root.RC=') && require('fs').readFileSync(require('path').join(__dirname, '..', 'streamlit_app.py'), 'utf8').includes('page = late_vendor(page)') && htmlSrc.includes("if(window.__vsReal)return window.__vsReal(cid,tab);"));
     const got = await new Promise(res => { A.ctx.__vr = null; A.run("window.__petVendor('vendor_rates').then(r=>{__vr={ok:!!(r&&r.b64),n:(r.b64||'').length}},e=>{__vr={err:String(e)}})"); const t0 = Date.now(); const it = setInterval(() => { const x = A.run('typeof __vr!=="undefined"?__vr:null'); if (x || Date.now() - t0 > 8000) { clearInterval(it); res(x) } }, 100) });
-    check('... the rate card comes from the server through the same connection as everything else', got && got.ok && got.n > 100000 && got.n < 400000, got);
+    check('... (fallback) the rate card can still come from the server', got && got.ok && got.n > 100000 && got.n < 400000, got);
   }
   // ---------- Dec 17: dates in checklist times; the case window's top bar stays in view ----------
   {

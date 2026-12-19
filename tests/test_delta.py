@@ -87,7 +87,7 @@ class FastOpening(unittest.TestCase):
         page = (d / "index.html").read_text(encoding="utf-8")
         self.assertTrue((d / "landing-img.webp").exists() and (d / "landing-img-m.webp").exists())
         self.assertNotIn('id="landing-img" alt="PAT, Partner Engagement Team" draggable="false" src="data:', page)
-        self.assertLess(len(page), 915_000)   # Dec 19: +4 KB (Vendor Selector tile, case Vendor / Site row and running estimate; the selector itself is loaded only when opened); Dec 7: +5 KB (time zones, absent cover); Dec 9–10: +15 KB (clickable Excel, case region, coverage, reason pop-up); Dec 14: +57 KB (a theme for every month drawn as SVG code, New Year countdown, coaching & role fit report)
+        self.assertLess(len(page), 1_175_000)   # Dec 19 (17:59): +250 KB at the very END of the page, after the app's script (Vendor Selector code + its compact rate card; the app starts first); Dec 19: +4 KB (Vendor Selector tile, case Vendor / Site row and running estimate; the selector itself is loaded only when opened); Dec 7: +5 KB (time zones, absent cover); Dec 9–10: +15 KB (clickable Excel, case region, coverage, reason pop-up); Dec 14: +57 KB (a theme for every month drawn as SVG code, New Year countdown, coaching & role fit report)
         self.assertNotIn("cdn.tailwindcss.com", page)          # styles are pre-built, nothing compiles in the browser
         self.assertIn('<style id="tw-static">', page)
         self.assertNotIn('xlsx.full.min.js"></script>', page)  # Excel tools load only when needed

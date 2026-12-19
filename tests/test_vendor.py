@@ -14,9 +14,18 @@ import streamlit_app as app  # noqa: E402
 def test_the_rate_card_file_comes_with_pat_and_is_handed_over_compressed():
     r = app.execute(app.MemStore(), "vendor_rates", {})
     m = json.loads(gzip.decompress(base64.b64decode(r["b64"])))
-    assert len(m["sheets"]["Rate_Card"]) == 3807 and len(m["sheets"]["Vendor_Rules"]) == 27
+    assert m["pk"] == 2 and m["sheets"]["Rate_Card"]["n"] == 3807 and len(m["sheets"]["Vendor_Rules"]) == 27   # compact form (RC.unpackModel)
     assert m["fxAuto"]["rates"]["EUR"] > 0                       # market rates to fall back on before the server has read them
-    assert len(r["b64"]) < 400_000                               # small enough for one answer
+    assert len(r["b64"]) < 160_000                               # Dec 19 (17:59): compact form, about 130 KB
+
+
+def test_the_selector_and_its_rate_card_come_at_the_end_of_the_page():
+    page = app.late_vendor("<html><body><script>app()</script></body></html>")
+    i_app, i_rc, i_code = page.index("app()"), page.index('id="vs-rc"'), page.index('id="vs-code"')
+    assert i_app < i_rc < i_code < page.index("</body>")            # after the app's own script: the app starts first
+    assert "root.RC=" in page and "window.__vsReal=vsOpen" in page
+    body = page[page.index('id="vs-code">'):page.rindex("</script>")]
+    assert "</script" not in body[len('id="vs-code">'):]
 
 
 def test_ecb_rates_are_turned_into_usd_per_unit():

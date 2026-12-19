@@ -21,15 +21,20 @@ const { chromium } = require('playwright'); const sleep = ms => new Promise(r =>
   await sleep(2000);
   const [pb, B] = await open(); await B.evaluate(() => { ME = { role: 'agent', name: STAFF.find(p => !isMgr(p)).name }; applyMe(); lpHide(); try { hideWelcome() } catch (e) {} }); await sleep(1500);
 
-  // the tile on the tool shelf (also when no link tools are set up), not on CSR cases
+  // the tile on the tool shelf (also when no link tools are set up), first, on every case (CSR too)
+  await A.evaluate(() => { window.__vsOps = []; const f = window.__petVendor; window.__petVendor = function (op, a) { window.__vsOps.push(op); return f(op, a) } });
   await A.evaluate(id => openCaseModal(id), ids[0]); await sleep(800);
   check('the case shows a "Vendor Selector" tile in Tools for this case', await A.evaluate(() => { const t = document.querySelector('#case-body .tl-shelf .vs-tile'); return !!t && /Vendor Selector/.test(t.textContent) && !/cost/i.test(t.querySelector('.nm').textContent) }));
   check('... and a Vendor / Site line in the case details (not set yet)', await A.evaluate(() => { const r = document.getElementById('vs-row'); return !!r && /Vendor/.test(r.textContent) && /Not set/.test(r.textContent) }));
-  check('... no tile on a CSR case', await A.evaluate(id => { const c = getCase(id); return !toolShelf(c).includes('vs-tile') && vsCaseRow(c) === '' }, ids[3]));
+  check('... the tile is on a CSR case too, with its Vendor line', await A.evaluate(id => { const c = getCase(id); return toolShelf(c).includes('vs-tile') && /Vendor/.test(vsCaseRow(c)) }, ids[3]));
+  check('... and it is the first tool, before the link tools', await A.evaluate(id => { const c = getCase(id), keep = TOOLS; TOOLS = [{ id: 'tx', name: 'Link tool', url: 'https://example.com/{id}', types: [ctype(c)] }]; const h = toolShelf(c); TOOLS = keep; const a = h.indexOf('vs-tile'), b = h.indexOf('Link tool'); return a >= 0 && b > a }, ids[0]));
+  check('the selector and the rate card come with the page (after the app\'s script), not through the data connection', await A.evaluate(() => { const rc = document.getElementById('vs-rc'), code = document.getElementById('vs-code'); return !!rc && rc.textContent.length > 50000 && !!code && typeof window.__vsReal === 'function' && !!(rc.compareDocumentPosition(document.querySelector('script:not([src])')) & Node.DOCUMENT_POSITION_PRECEDING) }));
   // open the pop-up
   await A.click('#case-body .vs-tile');
   let w = await until(A, () => !!document.querySelector('#vs-modal #vs-sum') && document.getElementById('vs-modal').style.display === 'flex');
-  check('clicking the tile opens the Vendor Selector pop-up (rate card loaded from the server)', w >= 0, await A.evaluate(() => document.getElementById('vs-bd') && document.getElementById('vs-bd').textContent.slice(0, 200)));
+  check('clicking the tile opens the Vendor Selector pop-up (rate card from the page)', w >= 0, await A.evaluate(() => document.getElementById('vs-bd') && document.getElementById('vs-bd').textContent.slice(0, 200)));
+  check('... no code or rate card fetched through the data connection', await A.evaluate(() => !__vsOps.includes('vendor_code') && !__vsOps.includes('vendor_rates')), await A.evaluate(() => __vsOps));
+  check('... the text is the size of the case details (12-14 px), no Rate card tab in the pop-up', await A.evaluate(() => { const px = e => parseFloat(getComputedStyle(e).fontSize); const L = [document.querySelector('#vs-modal label'), $('vs-country'), document.querySelector('#vs-modal .vs-bd')]; return L.every(e => e && px(e) <= 14) && !document.querySelector('#vs-modal [data-tab]') }));
   check('... above the case window, which stays open behind it', await A.evaluate(() => !document.getElementById('case-modal').classList.contains('hidden') && +getComputedStyle(document.getElementById('vs-modal')).zIndex > 50));
   const f = await A.evaluate(() => ({ dev: $('vs-device').value, sla: $('vs-sla').value, lift: $('vs-lift').value, tz: $('vs-tz').value, ws: $('vs-ws').value, we: $('vs-we').value, country: $('vs-country').value }));
   check('filled in from the case: device from the model, SLA, lift, window start / end and its time zone', f.dev === 'Access Points' && f.sla === '4HR|REPAIR_TIME' && f.lift === "26' Scissor" && f.tz === 'America/New_York' && f.ws === '2027-01-12T10:00' && f.we === '2027-01-12T14:00' && f.country === '', f);
@@ -84,7 +89,7 @@ const { chromium } = require('playwright'); const sleep = ms => new Promise(r =>
   w = await until(B, () => !!document.querySelector('#vs-modal #vs-sum') && $('vs-country').value === 'United States');
   check('the next case of the same store ("1234" vs "Store 1234") gets the saved site', w >= 0 && await B.evaluate(() => $('vs-state').value === 'TX' && /^7500/.test($('vs-postal').value) && /Site saved for store/.test($('vs-shint').textContent)), await B.evaluate(() => [$('vs-country').value, $('vs-state').value, $('vs-postal').value, $('vs-shint').textContent]));
   check('... device from its model (JL659A → Routers/Switches) and NBD from the case', await B.evaluate(() => $('vs-device').value === 'Routers/Switches' && $('vs-sla').value === 'NBD|RESPONSE_TIME'));
-  check('... an agent has no Rate card tab', await B.evaluate(() => !document.querySelector('#vs-tabs [data-tab="rates"]')));
+  check('... an agent has no Rate card section (Settings → Timezone and Data is for managers)', await B.evaluate(() => vsRatesSection() === '' && !document.querySelector('#vs-modal [data-tab]')));
   await B.evaluate(() => vsClose());
   // a case with no store: nothing is guessed; the account's saved sites are offered by country
   await A.evaluate(id => { openCaseModal(id); vsOpen(id) }, ids[2]);
@@ -93,11 +98,12 @@ const { chromium } = require('playwright'); const sleep = ms => new Promise(r =>
   // time zone: the window can be read in another zone
   await A.evaluate(() => { $('vs-country').value = 'Philippines'; $('vs-country').dispatchEvent(new Event('change', { bubbles: true })); $('vs-ws').value = '2027-01-14T09:00'; $('vs-we').value = '2027-01-14T13:00'; $('vs-tz').value = 'Asia/Manila'; $('vs-tz').dispatchEvent(new Event('change', { bubbles: true })) }); await sleep(300);
   check('changing the time zone of the window re-reads the times (Manila 09:00 = site 09:00, in office hours)', await A.evaluate(() => /09:00 - 13:00/.test($('vs-loc').textContent) && /In office hours/.test($('vs-sum').textContent)));
-  // rate card tab (manager)
-  await A.click('#vs-tabs [data-tab="rates"]'); await sleep(300);
-  check('a manager sees the Rate card tab: import, download current, download template, exchange rates', await A.evaluate(() => { const t = $('vs-rates').textContent; return /Import Excel/.test(t) && /Download current rate card/.test(t) && /Download template/.test(t) && /Exchange rates to USD/.test(t) && /3,807/.test(t) }));
+  // the rate card: Settings → Timezone and Data (manager)
+  await A.evaluate(() => { vsClose(); openSettings(); setTabTo('tz') });
+  w = await until(A, () => { const e = document.getElementById('vs-rates'); return !!e && /Import Excel/.test(e.textContent) });
+  check('a manager has the Vendor rate card in Settings → Timezone and Data: import, download current, download template, exchange rates', w >= 0 && await A.evaluate(() => { const t = $('vs-rates').textContent; return !!document.querySelector('#set-body #vs-rates') && /Import Excel/.test(t) && /Download current rate card/.test(t) && /Download template/.test(t) && /Exchange rates to USD/.test(t) && /3,807/.test(t) }));
   // exchange-rate override saved for everyone
-  await A.evaluate(() => { const i = document.querySelector('#vs-modal [data-fx="CAD"]'); i.value = '0.7'; }); await A.click('#vs-modal [data-act="fx"]'); await sleep(500);
+  await A.evaluate(() => { const i = document.querySelector('#vs-rates [data-fx="CAD"]'); i.value = '0.7'; }); await A.click('#vs-rates [data-act="fx"]'); await sleep(500);
   w = await until(B, () => { try { return !!(window.__VS && __VS.cfg === undefined) || true } catch (e) { return false } });
   check('an exchange-rate override is saved to config/vendorRates', await A.evaluate(() => !!(__VS.cfg && __VS.cfg.fx && __VS.cfg.fx.CAD === 0.7)));
   // import an Excel rate card (the Excel library comes from the internet: a stand-in reads the sheets here) and apply it for everyone
@@ -105,7 +111,7 @@ const { chromium } = require('playwright'); const sleep = ms => new Promise(r =>
     window.XLSX = { read: () => ({ SheetNames: ['Rate_Card'], Sheets: { Rate_Card: [['Rate Card'], [], [], hd].concat(rows) } }), utils: { sheet_to_json: ws => ws } } });
   await A.setInputFiles('#vs-file', { name: 'test_rates.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from('x') }); await sleep(800);
   check('importing an Excel file shows the check screen first (3 rates changed, rows not in the file kept)', await A.evaluate(() => { const t = $('vs-prev').textContent; return /Check before applying/.test(t) && /Changed/.test(t) && $('vs-m-ups').checked && __VS.pend && RC.diff(__VS.m, __VS.pend.next).Rate_Card.chg === 3 }), await A.evaluate(() => $('vs-prev') && $('vs-prev').textContent.slice(0, 300)));
-  await A.click('#vs-modal [data-act="apply"]'); await sleep(1500);
+  await A.click('#vs-rates [data-act="apply"]'); await sleep(1500);
   check('... Apply saves it for everyone (kept in the database)', await A.evaluate(() => /Applied for everyone/.test($('vs-msg').textContent) && !!__VS.cfg.asset), await A.evaluate(() => $('vs-msg').textContent));
   await B.evaluate(id => vsOpen(id), ids[1]);
   w = await until(B, () => !!(window.__VS && __VS.m && __VS.m.meta && __VS.m.meta.source === 'test_rates.xlsx'));
@@ -113,9 +119,9 @@ const { chromium } = require('playwright'); const sleep = ms => new Promise(r =>
   await B.evaluate(() => vsClose());
   // downloads (the Excel writer comes from the internet: a stand-in records the sheets)
   await A.evaluate(MX => { eval(MX) }, MOCKXL); await A.evaluate(() => { window.__xl.sheets = [] });
-  await A.click('#vs-modal [data-act="tpl"]'); await sleep(800);
+  await A.click('#vs-rates [data-act="tpl"]'); await sleep(800);
   check('Download template builds the formatted workbook (all sheets)', await A.evaluate(() => /Downloaded Rate_Card_Template.xlsx/.test($('vs-msg').textContent) && ['Read_Me', 'Rate_Card', 'Vendor_Rules', 'Geography', 'FX', 'Lists'].every(n => __xl.sheets.includes(n))), await A.evaluate(() => [$('vs-msg').textContent, __xl.sheets]));
-  await A.evaluate(() => vsClose());
+  await A.evaluate(() => { vsClose(); closeSettings() });
   // the rest of the case window still works: typing a field on A reaches B
   await A.evaluate(id => openCaseModal(id), ids[0]); await sleep(500);
   await A.fill('#cd-model', 'AP-655'); await A.evaluate(() => document.getElementById('cd-model').dispatchEvent(new Event('change', { bubbles: true }))); await sleep(200);
