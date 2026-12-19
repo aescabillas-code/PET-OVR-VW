@@ -2431,3 +2431,22 @@ The view looks and works the same; it does less work when it opens:
 - Files: `web/vendor_selector.js` (new), `data/vendor_rate_card.json.gz` (new), `web/pet_station.html`, `web/shim.js`,
   `streamlit_app.py`. Tests: `tests/test_vendor.py`, `tests/live_vendor_selector.js`, `tests/feature_checks.js`.
 - Realtime updates, saving, attendance log-in and alerts are unchanged.
+
+## Update — Dec 19, 2026 (17:59): Vendor Selector faster and smaller; rate card moved to Settings; first tool on every case
+
+- Speed: the Vendor Selector used to fetch its code (110 KB) and the rate card (250 KB) through the app's data connection
+  the first time it was opened. On Streamlit that answer shares the channel with every save and update, so opening it made
+  the whole app slow. Now both come with the page, at the very end (after the app's script, so the app starts and loads
+  its data first; `streamlit_app.py`, `late_vendor`). The rate card is kept in a compact form (about 130 KB instead of
+  250 KB; `RC.packModel` / `RC.unpackModel`). When PAT has been up for 20 s and the screen is idle, the rate card is
+  opened and indexed in the background, so the first click opens the selector at once. In the test setup, with every
+  server answer delayed by 1.5 s, the selector opens in about 0.2 s instead of 5.8 s. The form shows at once; the secret
+  account check and the account's saved sites fill in when they arrive. An imported rate card and the last exchange rates
+  are kept in the browser, so they are not downloaded again on every visit.
+- The Rate card tab is no longer in the pop-up: it is in **Settings → Timezone and Data → Vendor rate card** (managers and
+  the developer): import Excel, download the current rate card or a template, exchange-rate overrides.
+- Smaller text in the pop-up, the same size as the case details (12–14 px), so there is less scrolling.
+- The Vendor Selector is the **first** tool in "Tools for this case", on every case (CSR cases too).
+- Files: `web/vendor_selector.js`, `data/vendor_rate_card.json.gz` (compact form), `web/pet_station.html`,
+  `streamlit_app.py`. Tests: `tests/live_vendor_selector.js`, `tests/feature_checks.js`, `tests/test_vendor.py`,
+  `tests/test_delta.py`. Realtime updates, saving, attendance log-in and alerts are unchanged.

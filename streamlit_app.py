@@ -1729,6 +1729,25 @@ def late_images(page: str) -> str:
     return out[:i] + js + out[i:]
 
 
+def late_vendor(page: str) -> str:
+    """Dec 19 (speed): the Vendor Selector used to fetch its code (110 KB) and the rate card (250 KB) through the app's data
+    connection the first time it was opened. On Streamlit that answer rides on the same channel as every save and update,
+    so opening it slowed the whole app. Both now come at the very end of the page, after the app's own script (the app
+    starts and asks for its data first): the code only defines the pop-up, and the rate card (compact form, about 130 KB)
+    is plain text that is read only when the selector is first used."""
+    if "</body>" not in page:
+        return page
+    try:
+        js = VENDOR_JS.read_text(encoding="utf-8")
+        rc = base64.b64encode(VENDOR_FILE.read_bytes()).decode("ascii")
+    except OSError:
+        return page
+    add = ('<script type="text/plain" id="vs-rc">' + rc + '</script><script id="vs-code">'
+           + js.replace("</script", "<\\/script") + "</script>")
+    i = page.rfind("</body>")
+    return page[:i] + add + page[i:]
+
+
 def build_frontend() -> str:
     """Write the component page (the app HTML with the shim injected) and return its directory."""
     global APP_BUILD
@@ -1756,6 +1775,7 @@ def build_frontend() -> str:
         page = re.sub(r'(<img id="landing-img(?:-m)?"[^>]*?)src="data:(image/[a-z+]+);base64,([A-Za-z0-9+/=]+)"', _pull, page)
     else:
         page = late_images(page)
+    page = late_vendor(page)
     f = d / "index.html"
     if not f.exists() or f.read_text(encoding="utf-8") != page:
         f.write_text(page, encoding="utf-8")
