@@ -59,7 +59,8 @@ READ_CACHE_DOCS = 3000                  # results bigger than this are never cac
 PUSH_MAX_DOCS = 1500                    # a changed collection up to this size is sent along with the change signal
 PUSH_MAX_BYTES = 1_500_000              # ... and only if it is this small as JSON (big answers made slow connections drop)
 PUSH_TOTAL_BYTES = 3_000_000            # all collections sent along with one answer together
-NO_MIRROR = {"att"}                     # read by the page only with a date filter (always from the server): not sent with the page
+NO_MIRROR = {"att", "vsite"}            # read by the page only with a filter (always from the server): not sent with the page
+                                        # (vsite, Dec 19: the Vendor Selector's saved sites, read only for the open case's account)
 DOWN_GRACE = 8.0                        # seconds MongoDB may be unreachable before the page is told (short hiccups stay silent)
 CHANGE_LOG = 2000                       # recent changes remembered per collection: browsers get only the changed documents
 MAX_ASSET_CHARS = 14_000_000            # ~10 MB file as a base64 data URL (a MongoDB document holds 16 MB)
@@ -158,6 +159,124 @@ def read_template(name: Any) -> Dict[str, Any]:
         return {"name": fn, "b64": base64.b64encode(p.read_bytes()).decode("ascii")}
     except OSError:
         return {"missing": True}
+
+
+# Dec 19: Vendor Selector. The rate card that comes with PAT (data/vendor_rate_card.json.gz, made from the FY27 rate card
+# workbook) is handed to the pop-up only when someone opens it; a rate card a manager imports is kept in the database
+# instead (asset + config/vendorRates). Exchange rates come from the European Central Bank's daily reference rates, read
+# in the background every few hours (a page asking for them never waits for the internet). Account-only contracts are
+# checked here against the real account names (secrets): the page only ever gets yes / no.
+VENDOR_FILE = pathlib.Path(__file__).resolve().parent / "data" / "vendor_rate_card.json.gz"
+_VENDOR_B64: Dict[str, Any] = {}
+FX_URL = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"
+FX_TTL = 6 * 3600
+FX_STATE: Dict[str, Any] = {"rates": {}, "date": "", "at": 0.0, "busy": False, "tried": 0.0, "err": ""}
+_FX_LOCK = threading.Lock()
+
+
+VENDOR_JS = pathlib.Path(__file__).resolve().parent / "web" / "vendor_selector.js"
+_VENDOR_JS: Dict[str, Any] = {}
+
+
+def vendor_code() -> Dict[str, Any]:
+    """The Vendor Selector's code, fetched by the page the first time someone opens it (the page itself stays small)."""
+    try:
+        st = VENDOR_JS.stat()
+        key = (st.st_mtime, st.st_size)
+        if _VENDOR_JS.get("key") != key:
+            _VENDOR_JS.update(key=key, js=VENDOR_JS.read_text(encoding="utf-8"))
+        return {"js": _VENDOR_JS["js"]}
+    except OSError:
+        return {"missing": True}
+
+
+def vendor_rates() -> Dict[str, Any]:
+    try:
+        st = VENDOR_FILE.stat()
+        key = (st.st_mtime, st.st_size)
+        if _VENDOR_B64.get("key") != key:
+            _VENDOR_B64.update(key=key, b64=base64.b64encode(VENDOR_FILE.read_bytes()).decode("ascii"))
+        return {"b64": _VENDOR_B64["b64"], "name": VENDOR_FILE.name}
+    except OSError:
+        return {"missing": True}
+
+
+def parse_ecb(xml_bytes: bytes) -> Tuple[str, Dict[str, float]]:
+    """ECB daily XML (1 EUR = x currency) -> (date, {currency: USD per 1 unit})."""
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(xml_bytes)
+    date, per_eur = "", {}
+    for el in root.iter():
+        if el.get("time"):
+            date = el.get("time") or date
+        cur, rate = el.get("currency"), el.get("rate")
+        if cur and rate:
+            try:
+                per_eur[cur.upper()] = float(rate)
+            except ValueError:
+                pass
+    usd = per_eur.get("USD")
+    if not usd:
+        return date, {}
+    out = {k: round(usd / v, 8) for k, v in per_eur.items() if k != "USD" and v > 0}
+    out["EUR"] = round(usd, 8)
+    return date, out
+
+
+def _fx_fetch() -> None:
+    try:
+        import ssl
+        import urllib.request
+        try:
+            import certifi
+            ctx = ssl.create_default_context(cafile=certifi.where())
+        except Exception:  # noqa: BLE001
+            ctx = ssl.create_default_context()
+        req = urllib.request.Request(FX_URL, headers={"User-Agent": "PAT vendor selector"})
+        with urllib.request.urlopen(req, timeout=12, context=ctx) as r:
+            date, rates = parse_ecb(r.read(2_000_000))
+        if not rates:
+            raise ValueError("no rates in the answer")
+        with _FX_LOCK:
+            FX_STATE.update(rates=rates, date=date, at=time.time(), err="")
+        log_line(f"Exchange rates updated (ECB {date}, {len(rates)} currencies)")
+    except Exception as ex:  # noqa: BLE001  the page keeps the last rates it has (or the ones in the rate card file)
+        with _FX_LOCK:
+            FX_STATE["err"] = str(ex)[:200]
+        log_line(f"Exchange rates could not be read: {mask_secrets(str(ex))[:200]}")
+    finally:
+        with _FX_LOCK:
+            FX_STATE["busy"] = False
+
+
+def fx_rates() -> Dict[str, Any]:
+    now = time.time()
+    with _FX_LOCK:
+        stale = now - FX_STATE["at"] > FX_TTL
+        start = stale and not FX_STATE["busy"] and now - FX_STATE["tried"] > 300
+        if start:
+            FX_STATE["busy"] = True
+            FX_STATE["tried"] = now
+        out = {"rates": dict(FX_STATE["rates"]), "date": FX_STATE["date"], "busy": FX_STATE["busy"],
+               "source": "European Central Bank reference rates", "fetched": int(FX_STATE["at"] * 1000)}
+    if start:
+        threading.Thread(target=_fx_fetch, name="pet-fx", daemon=True).start()
+    return out
+
+
+def _norm_name(s: Any) -> str:
+    t = re.sub(r"[^a-z0-9]+", " ", str(s or "").lower()).strip()
+    return re.sub(r"^the ", "", t)
+
+
+def acct_match(name: Any, pats: Any) -> Dict[str, Any]:
+    real = REAL_NAMES.get(_acct_key(name), "")
+    hay = [_norm_name(real), _norm_name(name)]
+    out = {}
+    for p in (pats if isinstance(pats, list) else [])[:50]:
+        k = _norm_name(p)
+        out[str(p)] = bool(k) and any(k in h for h in hay if h)
+    return {"configured": bool(REAL_NAMES), "m": out}
 
 
 def json_safe(o: Any) -> Any:
@@ -1146,6 +1265,14 @@ def execute(store: MemStore, op: str, a: Dict[str, Any]) -> Any:
         return real_names_for(a.get("names"))
     if op == "template":
         return read_template(a.get("name"))
+    if op == "vendor_code":
+        return vendor_code()
+    if op == "vendor_rates":
+        return vendor_rates()
+    if op == "fx_rates":
+        return fx_rates()
+    if op == "acct_match":
+        return acct_match(a.get("name"), a.get("pats"))
     raise ApiError("invalid_argument", f"Unknown operation: {op}")
 
 
@@ -1579,6 +1706,29 @@ def split_images() -> bool:
     return False   # Dec 17 (13:23): always inside the page unless PET_SPLIT_IMAGES = "1" (works on every Streamlit server)
 
 
+def late_images(page: str) -> str:
+    """Dec 18 (slow loading after the Dec 17 login-photo fix): with the two login pictures inside the page (about 0.75 MB of
+    text near its top), the browser had to download them before it could start the app, so the data came much later.
+    The pictures now go at the very end of the page: the app starts and asks for its data first, the pictures arrive
+    right after and are put in place (the login screen then draws them and the faces as before)."""
+    pics = {}
+
+    def _take(m):
+        tag, url = m.group(1), m.group(2)
+        idm = re.search(r'id="([\w-]+)"', tag)
+        if idm:
+            pics[idm.group(1)] = url
+        return tag.rstrip()
+    out = re.sub(r'(<img id="landing-img(?:-m)?"[^>]*?)\s*src="(data:image/[a-z+]+;base64,[A-Za-z0-9+/=]+)"', _take, page)
+    if not pics or "</body>" not in out:
+        return page
+    js = ("<script>(function(){var P=" + json.dumps(pics) + ";var b={w:P['landing-img']||'',m:P['landing-img-m']||''};"
+          "for(var k in P){var e=document.getElementById(k);if(e&&!e.getAttribute('src'))e.src=P[k]}"
+          "try{LP_BSRC=b;LAND_SIG=''}catch(e){}try{applyLanding()}catch(e){}})()</script>")
+    i = out.rfind("</body>")
+    return out[:i] + js + out[i:]
+
+
 def build_frontend() -> str:
     """Write the component page (the app HTML with the shim injected) and return its directory."""
     global APP_BUILD
@@ -1604,6 +1754,8 @@ def build_frontend() -> str:
         return f'{tag}loading="lazy" decoding="async" src="{name}?v={ver}"'
     if split_images():
         page = re.sub(r'(<img id="landing-img(?:-m)?"[^>]*?)src="data:(image/[a-z+]+);base64,([A-Za-z0-9+/=]+)"', _pull, page)
+    else:
+        page = late_images(page)
     f = d / "index.html"
     if not f.exists() or f.read_text(encoding="utf-8") != page:
         f.write_text(page, encoding="utf-8")

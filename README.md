@@ -2389,3 +2389,45 @@ The view looks and works the same; it does less work when it opens:
 - Tests: `tests/test_delta.py` checks both ways.
 - 13:23: the pictures now always stay inside the page (not only when the new server is detected); `PET_SPLIT_IMAGES = "1"`
   sends them as separate files again.
+
+## Fix — Dec 18, 2026 (16:13): slow loading after log-in (since the Dec 17 login-photo fix)
+
+- Cause: to make the team photo show on the newer Streamlit server, the two login pictures (about 0.75 MB of text) were
+  put back inside the page, near its top. The browser had to download them before it could start the app, so the app
+  asked for its data much later.
+- Now (`streamlit_app.py`, `late_images`): the pictures go at the very end of the page, after the app's script. The app
+  starts and asks for its data first; the pictures arrive right after and a small script puts them in place (photo,
+  background, faces and welcome picture as before). On a 4 Mbps connection the app now starts in about 2.2 s instead of
+  3.7 s. `PET_SPLIT_IMAGES = "1"` still sends them as separate files instead.
+- Nothing else changed. Tests: `tests/test_delta.py`.
+
+## Update — Dec 19, 2026 (16:04): Vendor Selector (top 3 vendors for a case, running estimate with revisits)
+
+- New tile **Vendor Selector** on "Tools for this case" (every case type except CSR). Clicking it opens a pop-up above the
+  case window (the case window stays open behind it; Escape or × closes it).
+- Filled in from the case: account (checked on the server against the real names in the secrets — only yes / no comes
+  back, the real name never reaches the page), service level (NBD / 4hr / 6hr call to repair, mapped per vendor with the
+  SLA_Map sheet), device (from the model number), lift (and THD lift), maintenance window start / end and the time zone it
+  was written in (editable: the times are re-read in the chosen zone and shown in the site's local time).
+- Site: country, then state, postal code and city as dropdowns (US ZIP codes filtered by state, Canada, Australia, Japan
+  prefectures, Brazil cities). The site is saved on the case (`c.site`) and per account + store number (collection
+  `vsite`, read only for the open case's account). A case with no store number is never guessed; the account's saved sites
+  are offered, grouped by country.
+- Results: the 3 cheapest vendors in US dollars with a line-by-line breakdown, then every priced vendor, fixed-fee
+  contracts and vendors that cannot take the job (with the reason). Distance, onsite hours and travel hours are not asked:
+  travel comes from the vendor's zone lists, a standard 2 h visit inside the window is assumed.
+- "Select" records the vendor on the case (`c.vendor`: name, estimate, service level, who, when) with a history line; it
+  shows in the case details and reaches every screen in real time.
+- Revisits: every revisit is priced too, with the case vendor by default, and the case shows the **running estimated
+  cost** for all visits. A revisit added later counts at the first visit's estimate until the selector prices it.
+- Rate card tab (managers and the developer only): import Excel (check screen first: rows added / changed / removed,
+  errors; choose to replace sheets or only add / update), download the current rate card (formatted, all sheets) or a
+  formatted template. The rate card that comes with PAT is `data/vendor_rate_card.json.gz` (from
+  Rate_Card_Geography_and_Exceptions_FY27.xlsx); an imported one is kept in the database (`config/vendorRates`).
+- Exchange rates: European Central Bank daily reference rates, fetched by the server (refreshed every 6 hours); a manager
+  can override a currency.
+- Speed: the selector's code and the rate card are fetched from the server only the first time someone opens it, so
+  opening PAT is as fast as before.
+- Files: `web/vendor_selector.js` (new), `data/vendor_rate_card.json.gz` (new), `web/pet_station.html`, `web/shim.js`,
+  `streamlit_app.py`. Tests: `tests/test_vendor.py`, `tests/live_vendor_selector.js`, `tests/feature_checks.js`.
+- Realtime updates, saving, attendance log-in and alerts are unchanged.
