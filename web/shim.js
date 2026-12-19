@@ -325,6 +325,9 @@
   window.__petRealNames = function (names) { return rpc('real_names', { names: names }, 30000); };
   /* the shift schedule template is the file in the repo (templates/), read by the server on every download */
   window.__petTemplate = function (name) { return rpc('template', { name: name }, 30000); };
+  /* Dec 19: Vendor Selector — the rate card, exchange rates and the account check come from the server only when the pop-up opens */
+  window.__petVendor = function (op, args) { return rpc(/^(vendor_code|vendor_rates|fx_rates|acct_match)$/.test(op) ? op : 'x', args || {}, 90000); };
+  window.__petAsset = function (id) { return rpc('asset_get', { id: id }, 90000); };
   /* IM•LOGIC bridge: the recorded message thread with IM•LOGIC (pet_bridge/apply_to_pet.py) */
   window.__bridge = function (op, args) { return rpc(op, args || {}, 20000); };
 
