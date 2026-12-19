@@ -1,5 +1,5 @@
-/* PAT Vendor Selector (Dec 19). Loaded from the server the first time someone opens the Vendor Selector, so the page itself
-   stays as small and fast to open as before. web/vendor_selector.js = the rate card engine (RC) + the pop-up. */
+/* PAT Vendor Selector (Dec 19). Sent at the very end of the page (after the app has started) and only run when someone opens it;
+   web/vendor_selector.js = the rate card engine (RC) + the pop-up. The rate card itself comes with the page too (#vs-rc). */
 /* PAT - Vendor Cost Finder engine.
    One file used by the prototype page and (later) by PAT: the sheet layout, the Excel import / export and the cost rules.
    The rate card is kept as a compact "model": every sheet as rows of values in header order; the big postal / city tables
@@ -206,7 +206,7 @@ function costFor(m,vn,q){
   if(o.start&&q.date<o.start)return {vendor:vn,out:'SOW term starts '+o.start};
   if(o.end&&q.date>o.end)return {vendor:vn,out:'SOW term ended '+o.end};
   const only=acctOnly(o);let acctNote='';
-  if(only){const ok=typeof q.acctOK==='function'?q.acctOK(only):null;if(ok!==true)return {vendor:vn,out:ok===null?'Account-specific contract - the account could not be checked':'Account-specific contract - not for this account'};acctNote='Account-specific contract: this account qualifies'}
+  if(only){const ok=typeof q.acctOK==='function'?q.acctOK(only):null;if(ok!==true)return {vendor:vn,out:ok===undefined?'Account-specific contract - checking the account…':ok===null?'Account-specific contract - the account could not be checked':'Account-specific contract - not for this account'};acctNote='Account-specific contract: this account qualifies'}
   /* 1. geography used for the rate */
   let geo=cov[country];const g=ix.G[vn]||{};
   if(geo===null||geo===undefined){
@@ -418,7 +418,24 @@ function deviceOf(model){const s=String(model||'').toUpperCase().trim();if(!s)re
   if(/^CX|SWITCH|^JL\d|^JW\d|^R\d[A-Z0-9]{3}|^(2530|2540|2920|2930|3810|5400|6000|6100|6200|6300|6400|8320|8325|8360|8400|10000)|ROUTER|^SD-?WAN|EDGECONNECT|^EC-/.test(s))return 'Routers/Switches';
   return ''}
 
-root.RC={siteLists,siteTz,zipState,deviceOf,billSvc,acctOnly,TZ_COUNTRY,SPEC,ORDER,buildModel,mergeModel,validate,diff,index,options,statesFor,costFor,rank,toWorkbook,rawFromSheetJS,rowObj,unpackGeo,fmtN,resetIndex:()=>{IX=null;IXM=null}};
+
+/* ---------- compact form of the model (Dec 19 speed): about half the download ----------
+   Rate_Card is kept column by column (each column = its distinct values + one index per row) and long lists of numeric postal
+   codes as sorted differences. unpackModel gives back exactly the same model. */
+function packModel(m){
+  if(!m||m.pk)return m;const o=Object.assign({},m,{sheets:Object.assign({},m.sheets),pk:2});
+  const rc=m.sheets.Rate_Card||[],n=SPEC.Rate_Card.cols.length,cols=[];
+  for(let j=0;j<n;j++){const u=[],ix=new Map(),arr=new Array(rc.length);for(let i=0;i<rc.length;i++){const v=rc[i][j]===undefined?null:rc[i][j],k=typeof v+':'+v;let x=ix.get(k);if(x===undefined){x=u.length;ix.set(k,x);u.push(v)}arr[i]=x}cols.push([u,arr])}
+  o.sheets.Rate_Card={n:rc.length,cols};
+  o.geoPacked=(m.geoPacked||[]).map(g=>{const ms=String(g[6]).split('|');if(ms.length<20||!ms.every(x=>/^\d+$/.test(x)&&x.length===ms[0].length))return g;
+    const v=ms.map(Number).sort((a,b)=>a-b);if(new Set(v).size!==v.length)return g;let p=0;const d=v.map(x=>{const r=(x-p).toString(36);p=x;return r});return g.slice(0,6).concat(['#'+ms[0].length+':'+d.join(',')])});
+  return o}
+function unpackModel(o){
+  if(!o||!o.pk)return o;const m=Object.assign({},o,{sheets:Object.assign({},o.sheets)});delete m.pk;
+  const R=o.sheets.Rate_Card;if(R&&!Array.isArray(R)){const rows=new Array(R.n);for(let i=0;i<R.n;i++){const r=new Array(R.cols.length);for(let j=0;j<R.cols.length;j++)r[j]=R.cols[j][0][R.cols[j][1][i]];rows[i]=r}m.sheets.Rate_Card=rows}
+  m.geoPacked=(o.geoPacked||[]).map(g=>{const t=String(g[6]);const mm=/^#(\d+):/.exec(t);if(!mm)return g;const w=+mm[1];let p=0;const out=t.slice(mm[0].length).split(',').map(d=>{p+=parseInt(d,36);return String(p).padStart(w,'0')});return g.slice(0,6).concat([out.join('|')])});
+  return m}
+root.RC={packModel,unpackModel,siteLists,siteTz,zipState,deviceOf,billSvc,acctOnly,TZ_COUNTRY,SPEC,ORDER,buildModel,mergeModel,validate,diff,index,options,statesFor,costFor,rank,toWorkbook,rawFromSheetJS,rowObj,unpackGeo,fmtN,resetIndex:()=>{IX=null;IXM=null}};
 })(typeof window!=='undefined'?window:globalThis);
 
 /* Dec 19: Vendor Selector — a tile in "Tools for this case" opens it as a pop-up. It ranks the vendors of the rate card by
@@ -458,87 +475,93 @@ async function loadModel(force){
   VS.mP=(async()=>{
     let cfg=VS.cfg;if(!cfg&&ok()){try{const d=await dbq.doc('config/vendorRates').get();cfg=d.exists?d.data():{}}catch(e){cfg={}}VS.cfg=cfg}
     let m=null;
-    if(cfg&&cfg.asset&&typeof window.__petAsset==='function'){try{const r=await window.__petAsset(cfg.asset);const d=r&&r.data||'';const b=d.indexOf('base64,')>=0?d.slice(d.indexOf('base64,')+7):d;m=d.startsWith('data:application/json')?JSON.parse(atob(b)):await unzB64(b);VS.asset=cfg.asset}catch(e){m=null}}
+    if(cfg&&cfg.asset){const LK='pat_vsrc_'+cfg.asset;let d='';try{d=localStorage.getItem(LK)||''}catch(e){}
+      if(!d&&typeof window.__petAsset==='function'){try{const r=await window.__petAsset(cfg.asset);d=r&&r.data||'';if(d){try{Object.keys(localStorage).filter(k=>k.startsWith('pat_vsrc_')).forEach(k=>localStorage.removeItem(k));localStorage.setItem(LK,d)}catch(e){}}}catch(e){d=''}}
+      if(d){try{const b=d.indexOf('base64,')>=0?d.slice(d.indexOf('base64,')+7):d;m=d.startsWith('data:application/json')?JSON.parse(atob(b)):await unzB64(b);VS.asset=cfg.asset}catch(e){m=null}}}
+    if(!m){const el=document.getElementById('vs-rc');if(el&&el.textContent.trim()){try{m=await unzB64(el.textContent.trim());VS.asset=''}catch(e){m=null}}}
     if(!m){const r=await call('vendor_rates');if(!r||!r.b64)throw new Error('The rate card file is missing on the server');m=await unzB64(r.b64);VS.asset=''}
-    VS.m=m;RC.resetIndex();applyFx();return m})();
+    m=RC.unpackModel(m);VS.m=m;RC.resetIndex();applyFx();try{RC.options(m);RC.index(m)}catch(e){}return m})();
   try{return await VS.mP}finally{VS.mP=null}}
 function applyFx(){if(!VS.m)return;if(VS.fx&&VS.fx.rates&&Object.keys(VS.fx.rates).length)VS.m.fxAuto=VS.fx;VS.m.fxOver=(VS.cfg&&VS.cfg.fx)||{};RC.resetIndex()}
-async function loadFx(){if(VS.fx&&Date.now()-VS.fxAt<30*60000)return;try{const r=await call('fx_rates');if(r&&r.rates&&Object.keys(r.rates).length){VS.fx=r;VS.fxAt=Date.now();applyFx();if(isOpen())draw()}else if(r&&r.busy&&!VS.fxRetry){VS.fxRetry=1;setTimeout(()=>{VS.fxRetry=0;loadFx()},6000)}}catch(e){}}
-function watchCfg(){if(VS.cfgSub||!ok())return;try{VS.cfgSub=dbq.doc('config/vendorRates').onSnapshot(s=>{const d=s.exists?s.data():{};const was=VS.cfg;VS.cfg=d;if(!was)return;if((d.asset||'')!==(was.asset||'')){VS.m=null;if(isOpen())loadModel(true).then(()=>{fillStatic();draw()},()=>{})}else{applyFx();if(isOpen())draw()}},()=>{})}catch(e){}}
+async function loadFx(){if(!VS.fx){try{const k=JSON.parse(localStorage.getItem('pat_vsfx')||'null');if(k&&k.rates){VS.fx=k;applyFx()}}catch(e){}}
+  if(VS.fx&&VS.fxAt&&Date.now()-VS.fxAt<30*60000)return;try{const r=await call('fx_rates');if(r&&r.rates&&Object.keys(r.rates).length){VS.fx=r;VS.fxAt=Date.now();try{localStorage.setItem('pat_vsfx',JSON.stringify(r))}catch(e){}applyFx();if(isOpen())draw()}else if(r&&r.busy&&!VS.fxRetry){VS.fxRetry=1;setTimeout(()=>{VS.fxRetry=0;loadFx()},6000)}}catch(e){}}
+function watchCfg(){if(VS.cfgSub||!ok())return;try{VS.cfgSub=dbq.doc('config/vendorRates').onSnapshot(s=>{const d=s.exists?s.data():{};const was=VS.cfg;VS.cfg=d;if(!was&&!(VS.m&&(d.asset||'')!==(VS.asset||'')))return;if(!was||(d.asset||'')!==(was.asset||'')){VS.m=null;if(isOpen())loadModel(true).then(()=>{fillStatic();draw()},()=>{})}else{applyFx();if(isOpen())draw()}},()=>{})}catch(e){}}
 async function acctCheck(name){const k=acctKey(name);if(!k)return {};if(VS.acct[k])return VS.acct[k];const pats=[];Object.values(RC.index(VS.m).V).forEach(o=>{const p=RC.acctOnly(o);if(p&&!pats.includes(p))pats.push(p)});if(!pats.length)return VS.acct[k]={m:{}};try{const r=await call('acct_match',{name,pats});VS.acct[k]={m:(r&&r.m)||{},configured:!!(r&&r.configured)}}catch(e){VS.acct[k]={m:{},err:1}}return VS.acct[k]}
 async function loadSites(acct,force){const k=acctKey(acct);if(!k||!ok())return VS.sites[k]||[];if(!force&&VS.sites[k]&&Date.now()-(VS.sitesAt[k]||0)<60000)return VS.sites[k];try{const q=await dbq.collection('vsite').where('acct','==',k).get();VS.sites[k]=q.docs.map(d=>d.data()).filter(x=>x&&x.site);VS.sitesAt[k]=Date.now()}catch(e){VS.sites[k]=VS.sites[k]||[]}return VS.sites[k]}
 
 /* ---------- the pop-up ---------- */
 const CSS=`#vs-modal{position:fixed;inset:0;z-index:62;background:rgba(10,28,46,.72);display:flex;align-items:center;justify-content:center;padding:8px;font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;color:#10262d}
-#vs-modal *{box-sizing:border-box;min-width:0}
-#vs-modal .vs-box{background:#f3f6f7;border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.45);width:100%;max-width:1240px;max-height:96vh;display:flex;flex-direction:column;overflow:hidden}
-#vs-modal .vs-hd{background:linear-gradient(90deg,#0b4d5c,#0a3f4f,#072c3b);color:#fff;padding:12px 16px 0;display:flex;flex-wrap:wrap;align-items:center;gap:10px}
-#vs-modal .vs-mk{width:38px;height:38px;border-radius:11px;background:#17a863;display:grid;place-items:center;font-size:20px;flex:none}
-#vs-modal .vs-hd h2{margin:0;font-size:20px;font-weight:800}#vs-modal .vs-hd p{margin:0;font-size:12px;opacity:.85}
-#vs-modal .vs-x{margin-left:auto;background:rgba(255,255,255,.14);border:0;color:#fff;width:40px;height:40px;border-radius:10px;font-size:20px;cursor:pointer}
-#vs-modal .vs-tabs{width:100%;display:flex;gap:4px}#vs-modal .vs-tabs button{background:none;border:0;color:#cfe3e8;padding:9px 14px 11px;font-weight:600;font-size:14px;cursor:pointer;border-bottom:3px solid transparent}
-#vs-modal .vs-tabs button[aria-selected=true]{color:#fff;border-color:#2fd17f}
-#vs-modal .vs-bd{overflow:auto;padding:14px 16px 18px;flex:1}
-#vs-modal .vs-card{background:#fff;border:1px solid #dde6e9;border-radius:14px}
-#vs-modal .vs-case{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;padding:10px 14px;margin-bottom:14px;font-size:13px;color:#5d7179}
-#vs-modal .vs-case b{color:#10262d;font-weight:600}#vs-modal .vs-case .id{font-weight:800;font-size:16px;color:#10262d}
-#vs-modal .vs-lock{font-size:11px;font-weight:600;color:#0f7a47;background:#e6f6ee;border-radius:999px;padding:1px 8px;margin-left:4px}
-#vs-modal .vs-cur{margin-left:auto;border-radius:10px;padding:5px 11px;background:#eef3f4}#vs-modal .vs-cur.set{background:#e6f6ee;color:#0f7a47}
-#vs-modal .vs-grid{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:16px;align-items:start}
-@media(max-width:900px){#vs-modal .vs-grid{grid-template-columns:minmax(0,1fr)}}
-#vs-modal form{padding:4px 16px 16px}#vs-modal fieldset{border:0;padding:0;margin:12px 0 0}
-#vs-modal legend{font-size:12px;font-weight:700;color:#0b4d5c;padding:0;margin-bottom:4px}
-#vs-modal label{display:block;font-size:12.5px;font-weight:600;color:#5d7179;margin:7px 0 3px}#vs-modal label .fr{font-weight:500;color:#0f7a47;font-size:11.5px;margin-left:4px}
-#vs-modal input:not([type=checkbox]):not([type=radio]),#vs-modal select{width:100%;min-height:40px;border:1px solid #dde6e9;border-radius:9px;padding:7px 10px;background:#fff;font-size:15px;color:#10262d}
-#vs-modal .au{background:#f2fbf6!important;border-color:#bfe6cf!important}
-#vs-modal input:focus-visible,#vs-modal select:focus-visible,#vs-modal button:focus-visible{outline:2px solid #17a863;outline-offset:1px}
-#vs-modal .chk{display:flex;align-items:center;gap:8px;font-weight:500;color:#10262d;margin-top:9px}#vs-modal .chk input{width:18px;height:18px;accent-color:#17a863}
-#vs-modal .hint{font-size:12px;color:#5d7179;margin:4px 0 0}#vs-modal .hint.ok{color:#0f7a47}
-#vs-modal .loc{margin-top:8px;font-size:12.5px;border-radius:9px;padding:7px 10px;background:#eef3f4}
-#vs-modal .cb{position:relative}#vs-modal .cbl{position:absolute;z-index:5;left:0;right:0;top:100%;margin-top:3px;max-height:240px;overflow:auto;background:#fff;border:1px solid #dde6e9;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.2);display:none}
-#vs-modal .cbl.open{display:block}#vs-modal .cbl div{padding:8px 12px;cursor:pointer;font-size:14px}#vs-modal .cbl div[aria-selected=true],#vs-modal .cbl div:hover{background:#e6f6ee}#vs-modal .cbl .none{color:#5d7179;cursor:default;font-size:12.5px}
-#vs-modal .sum{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline;margin:2px 2px 4px}#vs-modal .sum h3{margin:0;font-size:20px;font-weight:800}#vs-modal .sum .m{color:#5d7179;font-size:13.5px}
-#vs-modal .asm{font-size:12px;color:#5d7179;margin:0 2px 12px}
-#vs-modal .chip{display:inline-flex;font-size:11.5px;font-weight:600;border-radius:999px;padding:3px 9px;background:#eef3f4;color:#5d7179;white-space:nowrap}
-#vs-modal .chip.i{background:#e6f6ee;color:#0f7a47}#vs-modal .chip.o{background:#fff4e0;color:#a35b00}
-#vs-modal .pod{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}@media(max-width:1100px){#vs-modal .pod{grid-template-columns:minmax(0,1fr)}}
-#vs-modal .pc{padding:14px 14px 12px;display:flex;flex-direction:column}#vs-modal .pc.f{border:2px solid #17a863}#vs-modal .pc.pk{outline:3px solid #0b4d5c;outline-offset:-1px}
-#vs-modal .rk{display:flex;align-items:center;gap:9px}#vs-modal .md{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-weight:800;color:#fff;background:#8a9ba1;flex:none}#vs-modal .f .md{background:#17a863}
-#vs-modal .pc h4{margin:0;font-size:16px;font-weight:700}#vs-modal .agr{font-size:11.5px;color:#5d7179}
-#vs-modal .usd{font-size:30px;font-weight:800;letter-spacing:-.02em;margin:10px 0 0;line-height:1}#vs-modal .usd small{font-size:13px;color:#5d7179;font-weight:600;margin-left:4px;letter-spacing:0}
-#vs-modal .sv{font-size:12.5px;font-weight:600;color:#0f7a47;margin-top:5px}#vs-modal .inc{font-size:12px;font-weight:600;color:#a35b00;margin-top:5px}
-#vs-modal .chips{display:flex;flex-wrap:wrap;gap:5px;margin:9px 0}
-#vs-modal .ln{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 8px;padding:5px 0;border-bottom:1px dashed #dde6e9;font-size:13px}#vs-modal .ln:last-child{border-bottom:0}
-#vs-modal .ln b{font-weight:600}#vs-modal .ln .a{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}#vs-modal .ln .d{grid-column:1/-1;font-size:11.5px;color:#5d7179}#vs-modal .ln.q .a{color:#a35b00}
-#vs-modal .br{border-top:1px solid #dde6e9;padding-top:4px}
-#vs-modal .fl{margin-top:7px;display:grid;gap:4px}#vs-modal .fl div{font-size:12px;border-radius:8px;padding:5px 8px;background:#eef3f4;color:#5d7179}#vs-modal .fl .w{background:#fff4e0;color:#a35b00}
-#vs-modal .pk-b{margin-top:auto;padding-top:10px}#vs-modal .pk-b button{width:100%;min-height:42px;border-radius:10px;border:0;background:#0b4d5c;color:#fff;font-weight:700;cursor:pointer;font-size:14px}#vs-modal .pk-b button.dn{background:#e6f6ee;color:#0f7a47}
-#vs-modal .more{margin-top:14px;padding:4px 14px 12px}#vs-modal .more h5{font-size:14px;margin:10px 0 5px}
-#vs-modal table{border-collapse:collapse;width:100%;font-size:13px}#vs-modal th,#vs-modal td{text-align:left;padding:7px;border-bottom:1px solid #dde6e9;vertical-align:middle}#vs-modal th{font-size:11.5px;color:#5d7179;font-weight:600}
-#vs-modal td.n,#vs-modal th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-#vs-modal .lk{background:#fff;border:1px solid #dde6e9;border-radius:8px;min-height:32px;padding:3px 11px;cursor:pointer;font-weight:600;color:#0b4d5c}
-#vs-modal .bw{background:#eef3f4;border-radius:5px;min-width:50px}#vs-modal .bar{height:7px;border-radius:5px;background:#17a863;opacity:.75}
-#vs-modal .tag{font-size:10.5px;font-weight:700;border-radius:6px;padding:1px 6px;background:#fff4e0;color:#a35b00}#vs-modal .tag.g{background:#e6f6ee;color:#0f7a47}
-#vs-modal .note{font-size:12px;color:#5d7179;margin:12px 2px 0}#vs-modal .empty{padding:24px;text-align:center;color:#5d7179}
-#vs-modal .rcg{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px;align-items:start}@media(max-width:900px){#vs-modal .rcg{grid-template-columns:minmax(0,1fr)}}
-#vs-modal .pad{padding:16px}#vs-modal .pad h3{margin:0 0 4px;font-size:18px;font-weight:800}#vs-modal .pad>p{color:#5d7179;margin:0 0 10px;font-size:13px}
-#vs-modal .st{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:10px 0}#vs-modal .st div{border:1px solid #dde6e9;border-radius:10px;padding:8px 10px}#vs-modal .st b{display:block;font-size:20px;font-weight:800}#vs-modal .st span{font-size:11.5px;color:#5d7179}
-#vs-modal .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}#vs-modal .btn{min-height:40px;border-radius:10px;border:1px solid #dde6e9;background:#fff;padding:7px 13px;font-weight:600;cursor:pointer;font-size:13.5px;color:#10262d}
-#vs-modal .btn.p{background:#0b4d5c;border-color:#0b4d5c;color:#fff}#vs-modal .btn.g{background:#17a863;border-color:#17a863;color:#fff}#vs-modal .btn[disabled]{opacity:.5;cursor:not-allowed}
-#vs-modal .drop{margin-top:12px;border:2px dashed #dde6e9;border-radius:12px;padding:16px;text-align:center;color:#5d7179;cursor:pointer}#vs-modal .drop.on{border-color:#17a863;background:#e6f6ee}
-#vs-modal .msg{margin-top:10px;font-size:13px;border-radius:10px;padding:9px 11px}#vs-modal .msg.ok{background:#e6f6ee;color:#0f7a47}#vs-modal .msg.er{background:#fdeceb;color:#b3261e}#vs-modal .msg.in{background:#eef3f4}
-#vs-modal .iss{max-height:220px;overflow:auto;margin-top:6px;font-size:12.5px}#vs-modal .iss div{padding:4px 0;border-bottom:1px solid #dde6e9}#vs-modal .iss .err{color:#b3261e}#vs-modal .iss .warn{color:#a35b00}
-#vs-modal .run{padding:10px 14px;margin-bottom:12px;border-color:#bfe6cf;background:#f2fbf6}#vs-modal .run h5{margin:0 0 4px;font-size:14px;font-weight:800;color:#0f7a47}#vs-modal .run td{padding:4px 7px}#vs-modal .run .tot td{font-weight:800;border-bottom:0}
-#vs-modal .pv{font-size:12px;color:#5d7179;margin-top:4px}#vs-modal .bl{font-size:11.5px;font-weight:700;color:#0b4d5c;margin:6px 0 0}
-#vs-modal .fx input{min-height:34px!important;width:112px!important;font-size:14px!important}
-#vs-modal .plus{color:#0f7a47;font-weight:700}#vs-modal .minus{color:#b3261e;font-weight:700}#vs-modal .chg{color:#a35b00;font-weight:700}
-@media(max-width:600px){#vs-modal .usd{font-size:26px}#vs-modal .vs-bd{padding:10px}}`;
+:is(#vs-modal,#vs-rates) *{box-sizing:border-box;min-width:0}
+:is(#vs-modal,#vs-rates) .vs-box{background:#f3f6f7;border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.45);width:100%;max-width:1240px;max-height:96vh;display:flex;flex-direction:column;overflow:hidden}
+:is(#vs-modal,#vs-rates) .vs-hd{background:linear-gradient(90deg,#0b4d5c,#0a3f4f,#072c3b);color:#fff;padding:9px 14px 9px;display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+:is(#vs-modal,#vs-rates) .vs-mk{width:30px;height:30px;border-radius:9px;background:#17a863;display:grid;place-items:center;font-size:16px;flex:none}
+:is(#vs-modal,#vs-rates)  .vs-hd h2{margin:0;font-size:15px;font-weight:800}:is(#vs-modal,#vs-rates) .vs-hd p{margin:0;font-size:11px;opacity:.85}
+:is(#vs-modal,#vs-rates) .vs-x{margin-left:auto;background:rgba(255,255,255,.14);border:0;color:#fff;width:32px;height:32px;border-radius:9px;font-size:16px;cursor:pointer}
+:is(#vs-modal,#vs-rates) .vs-tabs{width:100%;display:flex;gap:4px}:is(#vs-modal,#vs-rates) .vs-tabs button{background:none;border:0;color:#cfe3e8;padding:9px 14px 11px;font-weight:600;font-size:14px;cursor:pointer;border-bottom:3px solid transparent}
+:is(#vs-modal,#vs-rates) .vs-tabs button[aria-selected=true]{color:#fff;border-color:#2fd17f}
+:is(#vs-modal,#vs-rates) .vs-bd{overflow:auto;padding:10px 12px 14px;flex:1;font-size:13px}
+:is(#vs-modal,#vs-rates) .vs-card{background:#fff;border:1px solid #dde6e9;border-radius:14px}
+:is(#vs-modal,#vs-rates) .vs-case{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;padding:7px 12px;margin-bottom:10px;font-size:12px;color:#5d7179}
+:is(#vs-modal,#vs-rates) .vs-case b{color:#10262d;font-weight:600}:is(#vs-modal,#vs-rates) .vs-case .id{font-weight:800;font-size:14px;color:#10262d}
+:is(#vs-modal,#vs-rates) .vs-lock{font-size:11px;font-weight:600;color:#0f7a47;background:#e6f6ee;border-radius:999px;padding:1px 8px;margin-left:4px}
+:is(#vs-modal,#vs-rates) .vs-cur{margin-left:auto;border-radius:10px;padding:5px 11px;background:#eef3f4}:is(#vs-modal,#vs-rates) .vs-cur.set{background:#e6f6ee;color:#0f7a47}
+:is(#vs-modal,#vs-rates) .vs-grid{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:12px;align-items:start}
+@media(max-width:900px){:is(#vs-modal,#vs-rates) .vs-grid{grid-template-columns:minmax(0,1fr)}}
+:is(#vs-modal,#vs-rates) form{padding:2px 12px 12px}:is(#vs-modal,#vs-rates) fieldset{border:0;padding:0;margin:8px 0 0}
+:is(#vs-modal,#vs-rates) legend{font-size:11px;font-weight:700;color:#0b4d5c;padding:0;margin-bottom:4px}
+:is(#vs-modal,#vs-rates) label{display:block;font-size:11px;font-weight:700;color:#5d7179;margin:5px 0 2px}:is(#vs-modal,#vs-rates) label .fr{font-weight:500;color:#0f7a47;font-size:10.5px;margin-left:4px}
+:is(#vs-modal,#vs-rates) input:not([type=checkbox]):not([type=radio]),:is(#vs-modal,#vs-rates) select{width:100%;min-height:32px;border:1px solid #d1d5db;border-radius:8px;padding:5px 9px;background:#fff;font-size:13px;color:#10262d}
+:is(#vs-modal,#vs-rates) .au{background:#f2fbf6!important;border-color:#bfe6cf!important}
+:is(#vs-modal,#vs-rates) input:focus-visible,:is(#vs-modal,#vs-rates) select:focus-visible,:is(#vs-modal,#vs-rates) button:focus-visible{outline:2px solid #17a863;outline-offset:1px}
+:is(#vs-modal,#vs-rates) .chk{display:flex;align-items:center;gap:7px;font-weight:500;font-size:12.5px;color:#10262d;margin-top:7px}:is(#vs-modal,#vs-rates) .chk input{width:16px;height:16px;accent-color:#17a863}
+:is(#vs-modal,#vs-rates) .hint{font-size:11px;color:#5d7179;margin:4px 0 0}:is(#vs-modal,#vs-rates) .hint.ok{color:#0f7a47}
+:is(#vs-modal,#vs-rates) .loc{margin-top:6px;font-size:11.5px;border-radius:8px;padding:5px 9px;background:#eef3f4}
+:is(#vs-modal,#vs-rates) .cb{position:relative}:is(#vs-modal,#vs-rates) .cbl{position:absolute;z-index:5;left:0;right:0;top:100%;margin-top:3px;max-height:240px;overflow:auto;background:#fff;border:1px solid #dde6e9;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.2);display:none}
+:is(#vs-modal,#vs-rates) .cbl.open{display:block}:is(#vs-modal,#vs-rates) .cbl div{padding:6px 10px;cursor:pointer;font-size:13px}:is(#vs-modal,#vs-rates) .cbl div[aria-selected=true],:is(#vs-modal,#vs-rates) .cbl div:hover{background:#e6f6ee}:is(#vs-modal,#vs-rates) .cbl .none{color:#5d7179;cursor:default;font-size:12.5px}
+:is(#vs-modal,#vs-rates) .sum{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline;margin:2px 2px 4px}:is(#vs-modal,#vs-rates) .sum h3{margin:0;font-size:15px;font-weight:800}:is(#vs-modal,#vs-rates) .sum .m{color:#5d7179;font-size:12px}
+:is(#vs-modal,#vs-rates) .asm{font-size:11px;color:#5d7179;margin:0 2px 8px}
+:is(#vs-modal,#vs-rates) .chip{display:inline-flex;font-size:10.5px;font-weight:600;border-radius:999px;padding:2px 8px;background:#eef3f4;color:#5d7179;white-space:nowrap}
+:is(#vs-modal,#vs-rates) .chip.i{background:#e6f6ee;color:#0f7a47}:is(#vs-modal,#vs-rates) .chip.o{background:#fff4e0;color:#a35b00}
+:is(#vs-modal,#vs-rates) .pod{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}@media(max-width:1100px){:is(#vs-modal,#vs-rates) .pod{grid-template-columns:minmax(0,1fr)}}
+:is(#vs-modal,#vs-rates) .pc{padding:10px 11px 9px;display:flex;flex-direction:column}:is(#vs-modal,#vs-rates) .pc.f{border:2px solid #17a863}:is(#vs-modal,#vs-rates) .pc.pk{outline:3px solid #0b4d5c;outline-offset:-1px}
+:is(#vs-modal,#vs-rates) .rk{display:flex;align-items:center;gap:9px}:is(#vs-modal,#vs-rates) .md{width:24px;height:24px;font-size:12px;border-radius:50%;display:grid;place-items:center;font-weight:800;color:#fff;background:#8a9ba1;flex:none}:is(#vs-modal,#vs-rates) .f .md{background:#17a863}
+:is(#vs-modal,#vs-rates) .pc h4{margin:0;font-size:13.5px;font-weight:700}:is(#vs-modal,#vs-rates) .agr{font-size:10.5px;color:#5d7179}
+:is(#vs-modal,#vs-rates) .usd{font-size:22px;font-weight:800;letter-spacing:-.02em;margin:7px 0 0;line-height:1}:is(#vs-modal,#vs-rates) .usd small{font-size:11px;color:#5d7179;font-weight:600;margin-left:4px;letter-spacing:0}
+:is(#vs-modal,#vs-rates) .sv{font-size:11.5px;font-weight:600;color:#0f7a47;margin-top:5px}:is(#vs-modal,#vs-rates) .inc{font-size:11px;font-weight:600;color:#a35b00;margin-top:5px}
+:is(#vs-modal,#vs-rates) .chips{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}
+:is(#vs-modal,#vs-rates) .ln{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 8px;padding:3px 0;border-bottom:1px dashed #dde6e9;font-size:12px}:is(#vs-modal,#vs-rates) .ln:last-child{border-bottom:0}
+:is(#vs-modal,#vs-rates) .ln b{font-weight:600}:is(#vs-modal,#vs-rates) .ln .a{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}:is(#vs-modal,#vs-rates) .ln .d{grid-column:1/-1;font-size:10.5px;color:#5d7179}:is(#vs-modal,#vs-rates) .ln.q .a{color:#a35b00}
+:is(#vs-modal,#vs-rates) .br{border-top:1px solid #dde6e9;padding-top:4px}
+:is(#vs-modal,#vs-rates) .fl{margin-top:7px;display:grid;gap:4px}:is(#vs-modal,#vs-rates) .fl div{font-size:11px;border-radius:7px;padding:4px 7px;background:#eef3f4;color:#5d7179}:is(#vs-modal,#vs-rates) .fl .w{background:#fff4e0;color:#a35b00}
+:is(#vs-modal,#vs-rates) .pk-b{margin-top:auto;padding-top:8px}:is(#vs-modal,#vs-rates) .pk-b button{width:100%;min-height:32px;border-radius:8px;border:0;background:#0b4d5c;color:#fff;font-weight:700;cursor:pointer;font-size:12.5px}:is(#vs-modal,#vs-rates) .pk-b button.dn{background:#e6f6ee;color:#0f7a47}
+:is(#vs-modal,#vs-rates) .more{margin-top:10px;padding:2px 12px 9px}:is(#vs-modal,#vs-rates) .more h5{font-size:12.5px;margin:8px 0 4px}
+:is(#vs-modal,#vs-rates) table{border-collapse:collapse;width:100%;font-size:12px}:is(#vs-modal,#vs-rates) th,:is(#vs-modal,#vs-rates) td{text-align:left;padding:5px 6px;border-bottom:1px solid #dde6e9;vertical-align:middle}:is(#vs-modal,#vs-rates) th{font-size:10.5px;color:#5d7179;font-weight:600}
+:is(#vs-modal,#vs-rates) td.n,:is(#vs-modal,#vs-rates) th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+:is(#vs-modal,#vs-rates) .lk{background:#fff;border:1px solid #dde6e9;border-radius:8px;min-height:26px;padding:2px 9px;cursor:pointer;font-weight:600;font-size:12px;color:#0b4d5c}
+:is(#vs-modal,#vs-rates) .bw{background:#eef3f4;border-radius:5px;min-width:50px}:is(#vs-modal,#vs-rates) .bar{height:7px;border-radius:5px;background:#17a863;opacity:.75}
+:is(#vs-modal,#vs-rates) .tag{font-size:10.5px;font-weight:700;border-radius:6px;padding:1px 6px;background:#fff4e0;color:#a35b00}:is(#vs-modal,#vs-rates) .tag.g{background:#e6f6ee;color:#0f7a47}
+:is(#vs-modal,#vs-rates) .note{font-size:11px;color:#5d7179;margin:12px 2px 0}:is(#vs-modal,#vs-rates) .empty{padding:24px;text-align:center;color:#5d7179}
+:is(#vs-modal,#vs-rates) .rcg{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px;align-items:start}@media(max-width:900px){:is(#vs-modal,#vs-rates) .rcg{grid-template-columns:minmax(0,1fr)}}
+:is(#vs-modal,#vs-rates) .pad{padding:12px}:is(#vs-modal,#vs-rates) .pad h3{margin:0 0 3px;font-size:14px;font-weight:800}:is(#vs-modal,#vs-rates) .pad>p{color:#5d7179;margin:0 0 8px;font-size:12px}
+:is(#vs-modal,#vs-rates) .st{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:10px 0}:is(#vs-modal,#vs-rates) .st div{border:1px solid #dde6e9;border-radius:10px;padding:8px 10px}:is(#vs-modal,#vs-rates) .st b{display:block;font-size:16px;font-weight:800}:is(#vs-modal,#vs-rates) .st span{font-size:10.5px;color:#5d7179}
+:is(#vs-modal,#vs-rates) .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}:is(#vs-modal,#vs-rates) .btn{min-height:32px;border-radius:8px;border:1px solid #d1d5db;background:#fff;padding:5px 11px;font-weight:600;cursor:pointer;font-size:12.5px;color:#10262d}
+:is(#vs-modal,#vs-rates) .btn.p{background:#0b4d5c;border-color:#0b4d5c;color:#fff}:is(#vs-modal,#vs-rates) .btn.g{background:#17a863;border-color:#17a863;color:#fff}:is(#vs-modal,#vs-rates) .btn[disabled]{opacity:.5;cursor:not-allowed}
+:is(#vs-modal,#vs-rates) .drop{margin-top:12px;border:2px dashed #dde6e9;border-radius:12px;padding:16px;text-align:center;color:#5d7179;cursor:pointer}:is(#vs-modal,#vs-rates) .drop.on{border-color:#17a863;background:#e6f6ee}
+:is(#vs-modal,#vs-rates) .msg{margin-top:8px;font-size:12px;border-radius:10px;padding:9px 11px}:is(#vs-modal,#vs-rates) .msg.ok{background:#e6f6ee;color:#0f7a47}:is(#vs-modal,#vs-rates) .msg.er{background:#fdeceb;color:#b3261e}:is(#vs-modal,#vs-rates) .msg.in{background:#eef3f4}
+:is(#vs-modal,#vs-rates) .iss{max-height:220px;overflow:auto;margin-top:6px;font-size:11.5px}:is(#vs-modal,#vs-rates) .iss div{padding:4px 0;border-bottom:1px solid #dde6e9}:is(#vs-modal,#vs-rates) .iss .err{color:#b3261e}:is(#vs-modal,#vs-rates) .iss .warn{color:#a35b00}
+:is(#vs-modal,#vs-rates) .run{padding:8px 12px;margin-bottom:10px;border-color:#bfe6cf;background:#f2fbf6}:is(#vs-modal,#vs-rates) .run h5{margin:0 0 3px;font-size:12.5px;font-weight:800;color:#0f7a47}:is(#vs-modal,#vs-rates) .run td{padding:4px 7px}:is(#vs-modal,#vs-rates) .run .tot td{font-weight:800;border-bottom:0}
+:is(#vs-modal,#vs-rates) .pv{font-size:11px;color:#5d7179;margin-top:4px}:is(#vs-modal,#vs-rates) .bl{font-size:10.5px;font-weight:700;color:#0b4d5c;margin:6px 0 0}
+:is(#vs-modal,#vs-rates) .fx input{min-height:30px!important;width:104px!important;font-size:12.5px!important}
+:is(#vs-modal,#vs-rates) .plus{color:#0f7a47;font-weight:700}:is(#vs-modal,#vs-rates) .minus{color:#b3261e;font-weight:700}:is(#vs-modal,#vs-rates) .chg{color:#a35b00;font-weight:700}
+@media(max-width:600px){:is(#vs-modal,#vs-rates) .usd{font-size:20px}:is(#vs-modal,#vs-rates) .vs-bd{padding:10px}}
+#vs-rates{font-family:inherit;color:#10262d;font-size:13px}
+:is(#vs-modal,#vs-rates) .wait{display:inline-block;font-size:11px;color:#5d7179}`;
 const isOpen=()=>{const e=document.getElementById('vs-modal');return !!e&&e.style.display!=='none'};
 function shell(){
   let m=document.getElementById('vs-modal');if(m)return m;
   if(!document.getElementById('vs-css')){const st=document.createElement('style');st.id='vs-css';st.textContent=CSS;document.head.appendChild(st)}
   m=document.createElement('div');m.id='vs-modal';m.setAttribute('role','dialog');m.setAttribute('aria-modal','true');m.setAttribute('aria-labelledby','vs-title');m.style.display='none';
-  m.innerHTML='<div class="vs-box"><div class="vs-hd"><div class="vs-mk">🏷️</div><div><h2 id="vs-title">Vendor Selector</h2><p id="vs-sub">Top 3 vendors for this case, in US dollars</p></div><button type="button" class="vs-x" id="vs-x" aria-label="Close">✕</button><nav class="vs-tabs" role="tablist" id="vs-tabs"></nav></div><div class="vs-bd" id="vs-bd"></div></div>';
+  m.innerHTML='<div class="vs-box"><div class="vs-hd"><div class="vs-mk">🏷️</div><div><h2 id="vs-title">Vendor Selector</h2><p id="vs-sub">Top 3 vendors for this case, in US dollars</p></div><button type="button" class="vs-x" id="vs-x" aria-label="Close">✕</button></div><div class="vs-bd" id="vs-bd"></div></div>';
   document.body.appendChild(m);
   m.addEventListener('mousedown',e=>{if(e.target===m)vsClose()});
   $('vs-x').onclick=vsClose;
@@ -548,21 +571,23 @@ function shell(){
 function vsClose(){const m=document.getElementById('vs-modal');if(m)m.style.display='none';VS.cid=''}
 window.__vsClose=vsClose;
 async function vsOpen(cid,tab){
+  if(tab==='rates'){try{openSettings();setTabTo('tz');setTimeout(()=>{const e=document.getElementById('vs-rates');if(e)e.scrollIntoView({block:'start'})},60)}catch(e){}return}
   const c=getCase(cid);if(!c){note('Case not found');return}
-  const m=shell();VS.cid=cid;VS.tab=tab==='rates'&&canRates()?'rates':'find';m.style.display='flex';
-  $('vs-bd').innerHTML='<div class="empty">Loading the rate card…</div>';tabs();
+  const m=shell();VS.cid=cid;VS.tab='find';m.style.display='flex';startWatch();
+  if(!VS.m)$('vs-bd').innerHTML='<div class="empty">Loading the rate card…</div>';
   watchCfg();loadFx();
-  try{await loadModel();}catch(e){$('vs-bd').innerHTML='<div class="empty">'+esc(e.message||'Could not load the rate card')+'</div>';return}
+  const ps=loadSites(c.account),pm=loadModel(),pa=pm.then(()=>acctCheck(c.account));
+  try{await pm;}catch(e){$('vs-bd').innerHTML='<div class="empty">'+esc(e.message||'Could not load the rate card')+'</div>';return}
   if(VS.cid!==cid)return;
-  await Promise.all([acctCheck(c.account),loadSites(c.account)]);
-  if(VS.cid!==cid)return;
-  build();fromCase(c);
+  build();VS.touched=false;fromCase(c);
+  ps.then(()=>{if(VS.cid!==cid||!$('vs-saved'))return;savedList();if(!VS.touched&&!c.site){const cc=getCase(cid);if(cc)fromCase(cc)}},()=>{});
+  pa.then(()=>{if(VS.cid===cid&&$('vs-pod'))draw()},()=>{});
 }
 window.__vsReal=vsOpen;
-function tabs(){$('vs-tabs').innerHTML='<button type="button" role="tab" data-tab="find" aria-selected="'+(VS.tab==='find')+'">Find the vendor</button>'+(canRates()?'<button type="button" role="tab" data-tab="rates" aria-selected="'+(VS.tab==='rates')+'">Rate card</button>':'')}
+/* Dec 19 (speed): the rate card is opened and indexed while PAT is idle, so the first click opens the selector at once */
+window.__vsWarm=function(){if(VS.m||VS.mP)return false;if(!ok())return false;try{loadModel().then(()=>watchCfg(),()=>{})}catch(e){}return true};
 function build(){
-  tabs();
-  $('vs-bd').innerHTML='<div id="vs-find"'+(VS.tab==='find'?'':' style="display:none"')+'><div class="vs-card vs-case" id="vs-case"></div><div class="vs-grid"><form class="vs-card" id="vs-f" autocomplete="off" onsubmit="return false">'+
+  $('vs-bd').innerHTML='<div id="vs-find"><div class="vs-card vs-case" id="vs-case"></div><div class="vs-grid"><form class="vs-card" id="vs-f" autocomplete="off" onsubmit="return false">'+
   '<fieldset><legend>Site</legend><label for="vs-country">Country</label><select id="vs-country"></select>'+
   '<div id="vs-r-state"><label for="vs-state">State / province</label><select id="vs-state"></select></div>'+
   '<div id="vs-r-city"><label for="vs-city">City</label><div class="cb"><input id="vs-city" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="vs-city-l" placeholder="Start typing the city"><div class="cbl" id="vs-city-l" role="listbox"></div></div></div>'+
@@ -578,10 +603,9 @@ function build(){
   '<button type="button" class="btn" style="width:100%;margin-top:12px" data-act="refill">Refill from the case</button></form>'+
   '<section aria-live="polite"><div class="vs-card run" id="vs-run" style="display:none"></div><div class="sum" id="vs-sum"></div><p class="asm" id="vs-asm"></p><div class="pod" id="vs-pod"></div><div class="vs-card more" id="vs-more"></div>'+
   '<p class="note">Estimate in US dollars before taxes, penalties, materials and approved extras. Vendors missing a lift, spotter or extended-time price are listed after the complete ones.</p></section></div></div>'+
-  '<div id="vs-rates"'+(VS.tab==='rates'?'':' style="display:none"')+'></div>';
+  '';
   fillStatic();combo('vs-postal',postalSrc,o=>{const v=o?o.t:$('vs-postal').value.trim();if(v&&VS.lists.stateFromPostal){const s=VS.lists.stateFromPostal(v);if(s&&$('vs-state').value!==s){$('vs-state').value=s;VS.pc.k=''}}siteChanged()});
-  combo('vs-city',()=>VS.lists.cities.map(c=>({k:c.v.replace(/\s/g,''),t:c.t})),()=>siteChanged());
-  if(VS.tab==='rates')ratesTab()}
+  combo('vs-city',()=>VS.lists.cities.map(c=>({k:c.v.replace(/\s/g,''),t:c.t})),()=>siteChanged())}
 function fillStatic(){
   if(!$('vs-country'))return;const o=RC.options(VS.m),keep={c:$('vs-country').value,d:$('vs-device').value,l:$('vs-lift').value};
   $('vs-country').innerHTML='<option value="">Choose the country</option>'+o.countries.map(c=>'<option>'+esc(c)+'</option>').join('');
@@ -654,9 +678,9 @@ function query(i){
   const src=v.ws?v:(first&&first.ws?first:v);
   const c=getCase(VS.cid),z=src.z||MW_TZ,s=fromLIZ(src.ws,z),e=fromLIZ(src.we,z),country=$('vs-country').value;
   const stz=RC.siteTz(VS.m,country,$('vs-state').value),start=s||Date.now(),len=e&&e>start?(e-start)/H:null,onsite=len?Math.min(2,len):2;
-  const p=parts(start,stz),sl=$('vs-sla').value.split('|'),k=c?acctKey(c.account):'',chk=VS.acct[k]||{m:{}};
+  const p=parts(start,stz),sl=$('vs-sla').value.split('|'),k=c?acctKey(c.account):'',chk=VS.acct[k];
   return {country,state:$('vs-state').value,postal:$('vs-postal').value.trim(),city:$('vs-city').value.trim(),device:$('vs-device').value||'Access Points',sla:{mod:sl[0],type:sl[1]},lift:$('vs-lift').value,liftT:c&&c.lift?c.liftT:'',spotter:$('vs-spot').checked,
-    date:p.year+'-'+p.month+'-'+p.day,time:p2(+p.hour%24)+':'+p.minute,hours:onsite,holiday:$('vs-hol').checked,acctOK:pat=>chk.err?null:chk.m[pat]===true,revisit:vi>0,_s:start,_e:e,_stz:stz,_len:len}}
+    date:p.year+'-'+p.month+'-'+p.day,time:p2(+p.hour%24)+':'+p.minute,hours:onsite,holiday:$('vs-hol').checked,acctOK:pat=>!chk?undefined:chk.err?null:chk.m[pat]===true,revisit:vi>0,_s:start,_e:e,_stz:stz,_len:len}}
 function parts(ms,z){const f=new Intl.DateTimeFormat('en-US',{timeZone:z,hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',weekday:'short'});const o={};f.formatToParts(new Date(ms)).forEach(x=>o[x.type]=x.value);return o}
 function tzName(ms,z){try{return new Intl.DateTimeFormat('en-US',{timeZone:z,timeZoneName:'short'}).formatToParts(new Date(ms)).find(x=>x.type==='timeZoneName').value}catch(e){return z}}
 function localLine(q){const M=['','Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],f=ms=>{const p=parts(ms,q._stz);return p.weekday+' '+(+p.day)+' '+M[+p.month]+' '+p2(+p.hour%24)+':'+p.minute};
@@ -691,7 +715,7 @@ function draw(){
   if(!isOpen()||!$('vs-sum')||!VS.m)return;const c=getCase(VS.cid);if(!c)return;const q=query();localLine(q);
   if(!q.country){$('vs-sum').innerHTML='<h3>Choose the site country</h3>';$('vs-asm').textContent='';$('vs-pod').innerHTML='<div class="vs-card empty" style="grid-column:1/-1">The site is not in the case yet. Pick it once: PAT remembers it for the next case of this account and store.</div>';$('vs-more').style.display='none';runPanel(c,null);return}
   const A=rankAll(),r=A.r0,list=A.list,top=list.slice(0,3),st=(SLA.find(s=>s[0]===$('vs-sla').value)||['',''])[1],any=r.ranked[0],nv=VS.vis.length,multi=nv>1;VS.last=A;
-  keepRun(c,A);runPanel(c,A);
+  if(VS.acct[acctKey(c.account)])keepRun(c,A);runPanel(c,A);
   $('vs-sum').innerHTML='<h3>'+(top.length?'Top '+top.length+' for '+esc(q.country):'No priced vendor for '+esc(q.country))+'</h3><span class="m">'+esc(q.device)+' · '+esc(st)+(q.lift?' · '+esc(q.lift):'')+(q.spotter?' · spotter':'')+(multi?' · '+nv+' visits':'')+'</span>'+(any?'<span class="chip '+(any.ioh?'i':'o')+'">'+(any.ioh?'In office hours':'Out of office hours'+(any.why?': '+esc(any.why):''))+'</span>':'');
   $('vs-asm').textContent=(multi?'Ranked by the total for all '+nv+' visits of the case (each priced at its own window). ':'')+'Standard visit: '+(q._len&&q._len<2?(Math.round(q._len*10)/10)+' h':'2 h')+' onsite from the window start. Travel from the '+(POSTAL_C.includes(q.country)?'postal code':'state or city')+' where the vendor\'s zones list it, otherwise the nearest zone.';
   if(!top.length)$('vs-pod').innerHTML='<div class="vs-card empty" style="grid-column:1/-1">'+(r.fixed.length?'Covered by a fixed-fee contract (see below).':'No vendor in the rate card covers this country, device and service level.')+'</div>';
@@ -726,8 +750,7 @@ function pick(name){
   try{if(openId===c.id)caseRedraw()}catch(e){}
   note(x.vendor+' recorded as the vendor'+(sk?' · site saved for store '+c.store:''))}
 function onClick(e){
-  const t=e.target.closest('[data-tab],[data-pick],[data-act]');if(!t)return;
-  if(t.dataset.tab){VS.tab=t.dataset.tab;tabs();const f=$('vs-find'),r=$('vs-rates');if(f)f.style.display=VS.tab==='find'?'':'none';if(r){r.style.display=VS.tab==='rates'?'':'none';if(VS.tab==='rates')ratesTab()}return}
+  const t=e.target.closest('[data-pick],[data-act]');if(!t)return;
   if(t.dataset.pick){pick(t.dataset.pick);return}
   const a=t.dataset.act;
   if(a==='refill'){const c=getCase(VS.cid);if(c)fromCase(c)}
@@ -736,6 +759,7 @@ function onClick(e){
   else if(a==='fx')saveFx();else if(a==='drop')$('vs-file').click()}
 function onChange(e){
   const id=e.target.id;
+  if(/^vs-(country|state|postal|city|saved)$/.test(id))VS.touched=true;
   if(id==='vs-country'){VS.auto={src:''};lists();$('vs-postal').value='';$('vs-city').value='';['vs-country','vs-state','vs-postal','vs-city'].forEach(i=>$(i).classList.remove('au'));savedList();siteChanged()}
   else if(id==='vs-state'){const pc=$('vs-postal').value.trim(),f=VS.lists.stateFromPostal;if(pc&&f&&f(pc)&&f(pc)!==$('vs-state').value)$('vs-postal').value='';VS.pc.k='';siteChanged()}
   else if(id==='vs-saved'){const v=e.target.value;if(!v)return;const c=getCase(VS.cid),x=(VS.sites[acctKey(c&&c.account)]||[]).find(y=>y.id===v);if(!x)return;sel('vs-country',x.site.country);lists();savedList();sel('vs-state',x.site.state||'');$('vs-postal').value=x.site.postal||'';$('vs-city').value=x.site.city||'';VS.auto={src:''};siteChanged();note('Site of store '+x.store+' used for this case')}
@@ -749,12 +773,20 @@ function onInput(e){e.stopPropagation()}
 
 /* ---------- rate card tab (managers and the developer) ---------- */
 function msg(t,k){const e=$('vs-msg');if(!e)return;e.className='msg '+(k||'in');e.textContent=t;e.style.display=''}
+function css(){if(!document.getElementById('vs-css')){const st=document.createElement('style');st.id='vs-css';st.textContent=CSS;document.head.appendChild(st)}}
+/* Settings -> Timezone and Data: the vendor rate card (import, downloads, exchange rates); managers and the developer */
+window.__vsRates=async function(box){
+  if(!box)return;css();if(!canRates()){box.innerHTML='';return}
+  if(!box.dataset.on){box.dataset.on='1';box.addEventListener('click',e=>{onClick(e)});box.addEventListener('change',e=>{onChange(e)});box.addEventListener('input',e=>e.stopPropagation())}
+  if(!VS.m){box.innerHTML='<div class="vs-card pad"><h3>Vendor rate card</h3><p>Loading the rate card…</p></div>';watchCfg();loadFx();try{await loadModel()}catch(e){box.innerHTML='<div class="vs-card pad"><h3>Vendor rate card</h3><p>'+esc(e.message||'Could not load the rate card')+'</p></div>';return}}
+  else{watchCfg();loadFx()}
+  ratesTab();if(VS.lastImp)preview()};
 function ratesTab(){
   const box=$('vs-rates');if(!box||!VS.m)return;if(!canRates()){box.innerHTML='<div class="empty">Only managers and the developer can change the rate card.</div>';return}
   const s=VS.m.sheets,ix=RC.index(VS.m),fa=VS.m.fxAuto||{rates:{}},cfg=VS.cfg||{},geo=RC.unpackGeo(VS.m).length,cur=new Set(s.Rate_Card.map(r=>r[5]).filter(Boolean)).size;
   const used={};s.Rate_Card.forEach(r=>{if(r[5])(used[r[5]]=used[r[5]]||new Set()).add(r[1])});
   const fxCur=[...new Set(Object.keys(used).concat(s.FX.map(r=>r[0])))].filter(k=>k&&k!=='USD').sort();
-  box.innerHTML='<div class="rcg"><div><div class="vs-card pad"><h3>Rate card in use</h3><p>'+esc((VS.m.meta&&VS.m.meta.source)||'Rate card')+(cfg.asset?' · imported by '+esc(cfg.by||'-')+' '+esc(fmtShort(cfg.ts)):' · the file in PAT (no import yet)')+'</p>'+
+  box.innerHTML='<div class="rcg"><div><div class="vs-card pad"><h3>Vendor rate card (Vendor Selector)</h3><p>'+esc((VS.m.meta&&VS.m.meta.source)||'Rate card')+(cfg.asset?' · imported by '+esc(cfg.by||'-')+' '+esc(fmtShort(cfg.ts)):' · the file in PAT (no import yet)')+'</p>'+
     '<div class="st">'+[[s.Vendor_Rules.length,'vendors'],[s.Rate_Card.length.toLocaleString(),'rates'],[geo.toLocaleString(),'location rows'],[cur,'currencies'],[s.Exceptions.length,'exceptions']].map(a=>'<div><b>'+a[0]+'</b><span>'+a[1]+'</span></div>').join('')+'</div>'+
     '<div class="acts"><button type="button" class="btn p" data-act="import">Import Excel</button><button type="button" class="btn" data-act="cur">Download current rate card</button><button type="button" class="btn" data-act="tpl">Download template</button></div>'+
     '<input type="file" id="vs-file" accept=".xlsx,.xls,.xlsm" hidden><div class="drop" id="vs-drop" data-act="drop">Drop an Excel rate card here, or choose Import Excel</div><div class="msg" id="vs-msg" style="display:none"></div></div>'+
@@ -766,7 +798,7 @@ function ratesTab(){
   const d=$('vs-drop');['dragover','dragenter'].forEach(t=>d.addEventListener(t,e=>{e.preventDefault();d.classList.add('on')}));['dragleave','drop'].forEach(t=>d.addEventListener(t,e=>{e.preventDefault();d.classList.remove('on')}));d.addEventListener('drop',e=>readFile(e.dataTransfer.files[0]))}
 async function saveFx(){
   if(!canRates()||!ok()){note('Only managers can change the exchange rates');return}
-  const fx={};document.querySelectorAll('#vs-modal [data-fx]').forEach(i=>{const v=parseFloat(i.value);if(i.value!==''&&isFinite(v)&&v>0)fx[i.dataset.fx]=v});
+  const fx={};document.querySelectorAll('#vs-rates [data-fx]').forEach(i=>{const v=parseFloat(i.value);if(i.value!==''&&isFinite(v)&&v>0)fx[i.dataset.fx]=v});
   const d={...(VS.cfg||{}),fx,fxBy:SIM_USER,fxTs:Date.now()};VS.cfg=d;applyFx();
   try{await dbq.doc('config/vendorRates').set(d);ratesTab();msg(Object.keys(fx).length?Object.keys(fx).length+' override(s) saved for everyone':'Overrides cleared: market rates are used','ok');draw()}catch(e){msg('Could not save the exchange rates: '+(e.message||e),'er')}}
 async function exportBook(tpl){
@@ -795,7 +827,7 @@ function preview(){
 async function applyImport(){
   if(!VS.pend||!canRates())return;if(VS.pend.issues.some(i=>i.lvl==='err'))return;if(!ok()){msg('Not connected to the database','er');return}
   const next=VS.pend.next;delete next.fxAuto;delete next.fxOver;msg('Saving the rate card for everyone…','in');
-  try{const txt=JSON.stringify(next),z=await zipB64(txt);const blob=z?new Blob([Uint8Array.from(atob(z),ch=>ch.charCodeAt(0))],{type:'application/gzip'}):new Blob([txt],{type:'application/json'});
+  try{const txt=JSON.stringify(RC.packModel(next)),z=await zipB64(txt);const blob=z?new Blob([Uint8Array.from(atob(z),ch=>ch.charCodeAt(0))],{type:'application/gzip'}):new Blob([txt],{type:'application/json'});
     const as=await claude.use('assets');if(!as)throw new Error('uploads are not available right now');const r=await as.upload(new File([blob],'vendor_rate_card.json'+(z?'.gz':''),{type:z?'application/gzip':'application/json'}));if(!r||!r.id)throw new Error('the server did not keep the file');
     const old=VS.cfg||{},d={...old,asset:r.id,prev:old.asset||'',source:(next.meta&&next.meta.source)||'',by:SIM_USER,ts:Date.now(),rates:next.sheets.Rate_Card.length,vendors:next.sheets.Vendor_Rules.length};
     await dbq.doc('config/vendorRates').set(d);
@@ -804,5 +836,5 @@ async function applyImport(){
   catch(e){msg('Could not save the rate card: '+(e.message||e),'er')}}
 
 /* another screen changed the open case (e.g. its vendor): the pop-up shows it */
-setInterval(()=>{try{if(isOpen()&&VS.cid&&$('vs-case')){const c=getCase(VS.cid);const sig=c?JSON.stringify([c.vendor,c.site,vsVisits(c).map(v=>v.k),winList(c).length]):'';if(sig!==VS.sig){const nv=VS.sig&&JSON.parse(VS.sig)[2].length!==vsVisits(c).length||VS.sig&&JSON.parse(VS.sig)[3]!==winList(c).length;VS.sig=sig;if(nv&&$('vs-visit')){visitPut();const keep=VS.vis;VS.vis=visitsFrom(c).map(v=>{const o=keep.find(x=>x.k===v.k);return o&&!v.fromCase?Object.assign(v,{z:o.z,ws:o.ws,we:o.we}):v});if(VS.vi>=VS.vis.length)VS.vi=0;$('vs-visit').innerHTML=VS.vis.map((v,i)=>'<option value="'+i+'">'+esc(v.label)+(v.rv&&v.rv.tid?' · '+esc(v.rv.tid):'')+'</option>').join('');$('vs-visit').value=String(VS.vi);$('vs-r-visit').style.display=VS.vis.length>1?'':'none';visitGet()}caseBar();draw()}}}catch(e){}},1500);
+let WATCH=null;function startWatch(){if(WATCH)return;WATCH=setInterval(()=>{try{if(isOpen()&&VS.cid&&$('vs-case')){const c=getCase(VS.cid);const sig=c?JSON.stringify([c.vendor,c.site,vsVisits(c).map(v=>v.k),winList(c).length]):'';if(sig!==VS.sig){const nv=VS.sig&&JSON.parse(VS.sig)[2].length!==vsVisits(c).length||VS.sig&&JSON.parse(VS.sig)[3]!==winList(c).length;VS.sig=sig;if(nv&&$('vs-visit')){visitPut();const keep=VS.vis;VS.vis=visitsFrom(c).map(v=>{const o=keep.find(x=>x.k===v.k);return o&&!v.fromCase?Object.assign(v,{z:o.z,ws:o.ws,we:o.we}):v});if(VS.vi>=VS.vis.length)VS.vi=0;$('vs-visit').innerHTML=VS.vis.map((v,i)=>'<option value="'+i+'">'+esc(v.label)+(v.rv&&v.rv.tid?' · '+esc(v.rv.tid):'')+'</option>').join('');$('vs-visit').value=String(VS.vi);$('vs-r-visit').style.display=VS.vis.length>1?'':'none';visitGet()}caseBar();draw()}}}catch(e){}},1500)}
 })();
