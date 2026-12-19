@@ -8,6 +8,9 @@ if MONGO:
     sys.path.insert(0, os.path.join(ROOT, "tests")); import fake_mongo; fake_mongo.install()
 import streamlit_app as app
 store = app.MongoStore("mongodb://fake", "pet") if MONGO else app.MemStore(); bridge = app.Bridge(store); prev, last = {}, {}
+# Dec 19: REAL_NAMES_JSON='{"pseudonym": "real name"}' plays the Streamlit secret ACCOUNT_REAL_NAMES (Vendor Selector account check)
+if os.environ.get("REAL_NAMES_JSON"):
+    app.REAL_NAMES = app.load_real_names(os.environ["REAL_NAMES_JSON"])
 # Dec 2: the one-time equal distribution of the active cases counts as already done on a test server (it would otherwise move
 # the test cases between agents at an unpredictable moment); tests/live_ownership_cover.js starts it over on purpose.
 store.put("config", "own2", {"done": True, "round": 99, "at": 1, "by": "live_host"})

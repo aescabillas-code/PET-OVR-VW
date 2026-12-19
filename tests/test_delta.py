@@ -87,7 +87,7 @@ class FastOpening(unittest.TestCase):
         page = (d / "index.html").read_text(encoding="utf-8")
         self.assertTrue((d / "landing-img.webp").exists() and (d / "landing-img-m.webp").exists())
         self.assertNotIn('id="landing-img" alt="PAT, Partner Engagement Team" draggable="false" src="data:', page)
-        self.assertLess(len(page), 910_000)   # Dec 7: +5 KB (time zones, absent cover); Dec 9–10: +15 KB (clickable Excel, case region, coverage, reason pop-up); Dec 14: +57 KB (a theme for every month drawn as SVG code, New Year countdown, coaching & role fit report)
+        self.assertLess(len(page), 915_000)   # Dec 19: +4 KB (Vendor Selector tile, case Vendor / Site row and running estimate; the selector itself is loaded only when opened); Dec 7: +5 KB (time zones, absent cover); Dec 9–10: +15 KB (clickable Excel, case region, coverage, reason pop-up); Dec 14: +57 KB (a theme for every month drawn as SVG code, New Year countdown, coaching & role fit report)
         self.assertNotIn("cdn.tailwindcss.com", page)          # styles are pre-built, nothing compiles in the browser
         self.assertIn('<style id="tw-static">', page)
         self.assertNotIn('xlsx.full.min.js"></script>', page)  # Excel tools load only when needed
@@ -102,5 +102,13 @@ class FastOpening(unittest.TestCase):
         finally:
             os.environ.pop("PET_SPLIT_IMAGES", None)
         page = (d / "index.html").read_text(encoding="utf-8")
-        self.assertIn('<img id="landing-img" alt="PAT, Partner Engagement Team" draggable="false" src="data:image/webp;base64,', page)
-        self.assertIn('<img id="landing-img-m" alt="" aria-hidden="true" draggable="false" src="data:image/webp;base64,', page)
+        # Dec 18: they are at the very end of the page (after the app's script), so the app starts and asks for its data
+        # first; a small script puts them in place
+        self.assertIn('<img id="landing-img" alt="PAT, Partner Engagement Team" draggable="false">', page)
+        self.assertNotIn('draggable="false" src="data:image/webp', page)
+        late = page.find("<script>(function(){var P=")
+        self.assertGreater(late, page.rfind("<script", 0, late) - 1)
+        self.assertGreater(late, page.find("function applyLanding()"))
+        self.assertIn('"landing-img": "data:image/webp;base64,', page[late:])
+        self.assertIn('"landing-img-m": "data:image/webp;base64,', page[late:])
+        self.assertIn("LP_BSRC=b;LAND_SIG=''", page[late:])

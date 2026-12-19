@@ -1828,7 +1828,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('tool links: each case shows only the tools set up for its case type', tl.aruba.join() === 'HPE Case,Aruba Portal,RITM' && tl.att.join() === 'HPE Case' && tl.fnd === 0, JSON.stringify(tl));
     check('... the link is filled in from the case (numbers made safe for a link)', tl.url === 'https://hpe.example/case/540%201');
     check('... a tool whose number is still empty is greyed out ("needs …"), others open in a new tab', tl.miss.join() === 'ritm' && tl.shelf.includes('tl-tile sleep') && tl.shelf.includes('needs RITM Number') && tl.shelf.includes('target="_blank"') && tl.shelf.includes('Copy IDs'));
-    check('... no tool shelf at all on a case type with no tools (nothing changes until tools are set up)', tl.shelfF === '');
+    check('... (Dec 19) a case type with no link tools shows only the Vendor Selector tile (no Copy IDs, no links)', tl.shelfF.includes('vs-tile') && tl.shelfF.includes('Vendor Selector') && !tl.shelfF.includes('Copy IDs') && !tl.shelfF.includes('target="_blank"'));
     check('... the settings are for managers and coordinators only, and save as you type to config/tools', A.run("setTabTo0.toString().includes(\"['required','reports','prof','tools'].includes(t)&&!isLead()\")") === true && htmlSrc.includes("wq('tools',()=>dbq.doc('config/tools').set({list,log:TOOL_LOG,ts}))"));
     check('... (Nov 27) a copy older than this screen\'s last change, or one arriving while a save waits, does not undo it', A.run("(()=>{const k=TOOLS;TOOLS=[{id:'z1',name:'Keep me',types:['aruba'],url:'https://x'}];TOOL_TS=Date.now();toolsSnap({list:[],ts:Date.now()-3000});const ok1=TOOLS.length===1;toolsSnap({list:[{id:'z2',name:'Newer',types:[],url:'https://y'}],ts:Date.now()+1000});const ok2=TOOLS.length===1&&TOOLS[0].name==='Newer';TOOLS=k;TOOL_TS=0;return ok1&&ok2})()") === true);
     check('playful style is on by default and only changes shapes and motion (colours stay from the theme)', A.run('cuteOn()') === true && htmlSrc.includes("body.cute .cc{border-radius:20px!important;border:2px solid color-mix(in srgb,var(--ac) 10%,#eef0f4)!important") && htmlSrc.includes("body.cute:not(.ssn-on){background-image:"));
@@ -2831,6 +2831,18 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
       CASES.length=0;keep.forEach(x=>CASES.push(x));setDash('active');return{act,aw,aw2,act2,tile:/Awaiting Closure Confirmation/.test(tiles),st:stOf(b).includes(AWC)}})())`));
     check('a case with status "Awaiting Closure Confirmation" leaves Active Cases and shows under its own tile', JSON.stringify(r.act) === '["AW-1"]' && JSON.stringify(r.aw) === '["AW-2"]' && r.tile && r.st, JSON.stringify(r));
     check('... changing the status puts it back under Active Cases', JSON.stringify(r.aw2) === '[]' && JSON.stringify(r.act2) === '["AW-1","AW-2"]', JSON.stringify(r));
+  }
+  // ---------- Dec 19: Vendor Selector ----------
+  {
+    const v = J(A.run(`JSON.stringify((()=>{const c={id:'VS-9',caseType:'aruba',vendor:{name:'Barrister USA',usd:259.7,by:'Ana',ts:Date.now()},site:{country:'United States',state:'TX',postal:'75001'}},k={id:'VS-8',caseType:'aruba',csr:true};
+      return{tile:vsTile(c),row:vsCaseRow(c),csr:vsTile(k)+vsCaseRow(k),shelf:toolShelf(c),cx:CX.includes('vendor')&&CX.includes('site')&&CXD.vendor===null&&CXD.site===null,doc:Object.keys(fullDoc({...c,items:[],orders:[]})).filter(x=>x==='vendor'||x==='site')}})())`));
+    check('Dec 19: a "Vendor Selector" tile (no "cost" in its name) on Tools for this case, showing the chosen vendor', /Vendor Selector/.test(v.tile) && /Barrister USA/.test(v.tile) && !/cost/i.test(v.tile.replace(/<span class="tl-tip">[\s\S]*?<\/span>/, '')) && v.tile.includes("vsOpen('VS-9')") && v.shelf.includes('vs-tile'), v.tile);
+    check('... the case details show the vendor (estimate in USD, who, when) and the site', /Barrister USA/.test(v.row) && v.row.includes('$259.70 USD') && v.row.includes('TX, 75001, United States') && /Ana/.test(v.row));
+    check('... not on CSR cases', v.csr === '');
+    check('... the vendor and the site are saved with the case', v.cx && v.doc.join() === 'vendor,site', v);
+    check('... the selector code is not in the page (fetched from the server when first opened, so the page opens as fast as before)', !htmlSrc.includes('root.RC=') && htmlSrc.includes("window.__petVendor('vendor_code')"));
+    const got = await new Promise(res => { A.ctx.__vr = null; A.run("window.__petVendor('vendor_rates').then(r=>{__vr={ok:!!(r&&r.b64),n:(r.b64||'').length}},e=>{__vr={err:String(e)}})"); const t0 = Date.now(); const it = setInterval(() => { const x = A.run('typeof __vr!=="undefined"?__vr:null'); if (x || Date.now() - t0 > 8000) { clearInterval(it); res(x) } }, 100) });
+    check('... the rate card comes from the server through the same connection as everything else', got && got.ok && got.n > 100000 && got.n < 400000, got);
   }
   // ---------- Dec 17: dates in checklist times; the case window's top bar stays in view ----------
   {
