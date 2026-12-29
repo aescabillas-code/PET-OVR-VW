@@ -179,15 +179,6 @@ function options(m){
   const services=[...svc.keys()].sort((a,b)=>(so.indexOf(a)<0?99:so.indexOf(a))-(so.indexOf(b)<0?99:so.indexOf(b))||a.localeCompare(b));
   const lifts=[...lift.entries()].map(([k,s])=>({name:k,n:s.size})).sort((a,b)=>b.n-a.n||a.name.localeCompare(b.name));
   return {countries:countries(m),devices:[...dev].sort(),services,lifts}}
-function statesFor(m,country){
-  const ix=index(m),c=ix.canon(country),s=new Set();
-  if(c==='United States')Object.values(US_STATES).forEach(x=>s.add(x));
-  Object.keys(ix.cover).forEach(vn=>{if(!(c in ix.cover[vn]))return;const g=ix.G[vn]||{};
-    (g['Zone (State)']||[]).forEach(o=>s.add(o.match));if(c!=='United States')(g['State Code']||[]).forEach(o=>{if(String(o.match).length===2)s.add(o.match)})});
-  return [...s].sort()}
-
-/* ---------- the cost of one visit for one vendor ---------- */
-const r2=x=>Math.round(x*100)/100;
 function dow(iso){const p=iso.split('-').map(Number);return new Date(Date.UTC(p[0],p[1]-1,p[2])).getUTCDay()}
 function pick(rows,f,geo,prod,svc,hours,date){
   let best=null,bs=-1;
@@ -196,6 +187,8 @@ function pick(rows,f,geo,prod,svc,hours,date){
     if(!gOK||!pOK||!sOK||!hOK)return;if(date&&(r.from&&date<r.from||r.to&&date>r.to))return;
     const sc=(r.geo===geo?4:0)+(r.prod===prod?2:0)+(r.hours===hours?1:0);if(sc>bs){bs=sc;best=r}});
   return best}
+/* ---------- the cost of one visit for one vendor ---------- */
+const r2=x=>Math.round(x*100)/100;
 function bandZone(list,dist){const b=(list||[]).slice().sort((a,b)=>(a.from||0)-(b.from||0));let z=null;b.forEach(o=>{if(dist>=(o.from||0))z=o});return z}
 function costFor(m,vn,q){
   const ix=index(m),o=ix.V[vn],rs=ix.R[vn]||[],flags=[],lines=[];let incomplete=false;
@@ -228,8 +221,6 @@ function costFor(m,vn,q){
   const H=ioh?'IOH':'OOH';
   /* 3. travel zone (needed first: Ativa bills NBD as Courier Assist by zone) */
   const unit=low(o.unit),method=String(o.travel||'NONE').toUpperCase();
-  const km=q.dist===''||q.dist===null||q.dist===undefined?null:+q.dist*(q.distUnit==='mi'?1.609344:1);
-  const dU=km===null?null:(unit==='miles'||unit==='zip'?km/1.609344:km);
   const P=ix.P[vn]||{};let zone=null,zoneSrc='',fee=null;
   const postal=String(q.postal||'').toUpperCase().replace(/\s+/g,'');
   if(method==='POSTAL'){const t2=P['Zone (Postal)'];let h=null;if(t2&&postal){h=t2.get(postal)||t2.get(postal.slice(0,5))||t2.get(postal.slice(0,3))}
@@ -240,10 +231,9 @@ function costFor(m,vn,q){
   if(!zone&&g['Distance Band']){
     const exc=P['Exceptional Postcode']&&postal&&P['Exceptional Postcode'].has(postal);
     const list=g['Distance Band'].filter(x=>exc?x.match==='Exceptional':x.match!=='Exceptional');
-    if(dU!==null){const b=bandZone(list,dU);if(b){zone=b.result;zoneSrc=Math.round(dU)+' '+(unit==='miles'?'mi':'km')+(exc?' (exceptional postcode)':'')}}
-    else{const b=bandZone(list,0);if(b){zone=b.result;zoneSrc='assumed';F('info','Travel zone assumed '+b.result+' (nearest) - this vendor\'s zones go by distance from its base')}}}
+    const b=bandZone(list,0);if(b){zone=b.result;zoneSrc='assumed';F('info','Travel zone assumed '+b.result+' (nearest) - this vendor\'s zones go by distance from its base')}}
   /* 4. service level actually billed */
-  let svc=q.svc||billSvc(m,vn,q.sla),svcNote='';const asked=svc;
+  let svc=billSvc(m,vn,q.sla),svcNote='';
   if(o.defSvc&&!/fixed fee/i.test(o.defSvc)){svc=o.defSvc;svcNote='Contract is '+o.defSvc.toLowerCase()+' (no SLA price)'}
   if(String(o.liftNbd).toUpperCase()==='Y'&&q.lift&&/^(4|6)HR/.test(svc)){svcNote=svc+' with a lift is billed as NBD (SOW)';svc='NBD'}
   if(String(o.nbdCourier).toUpperCase()==='Y'&&svc==='NBD'){const zn=parseInt(String(zone||'').replace(/\D+/g,''))||0;svc=zn>=3?'Courier Assist >= Zone 3':'Courier Assist <= Zone 2';svcNote='NBD billed as '+svc+' (SOW)'}
@@ -254,7 +244,7 @@ function costFor(m,vn,q){
   let base=pick(rs,isLab,geo,q.device,svc,H,q.date);
   if(!base&&/CTR$/.test(svc)){const rt=svc.replace(/CTR$/,'RT'),b2=pick(rs,isLab,geo,q.device,rt,H,q.date);if(b2){base=b2;F('warn','No '+svc+' price in the SOW - the '+rt+' rate is used (confirm with the vendor)');svc=rt}}
   if(!base&&!ioh){const b2=pick(rs,isLab,geo,q.device,svc,'IOH',q.date);if(b2&&rs.some(r=>isLab(r)&&r.svc===svc&&r.hours==='OOH')===false){return {vendor:vn,out:'No out-of-hours rate for '+svc+' ('+why+')'}}}
-  if(!base){if(!rs.some(r=>isLab(r)&&(r.geo===geo||r.geo==='All')))return {vendor:vn,out:'No labor rates for '+country+' in the rate card'};const has=rs.some(r=>isLab(r)&&r.svc===svc);return {vendor:vn,out:has?'No '+svc+' rate for '+q.device+' in '+geo+(q.date?' on '+q.date:''):'Does not offer '+q.svc}}
+  if(!base){if(!rs.some(r=>isLab(r)&&(r.geo===geo||r.geo==='All')))return {vendor:vn,out:'No labor rates for '+country+' in the rate card'};const has=rs.some(r=>isLab(r)&&r.svc===svc);return {vendor:vn,out:has?'No '+svc+' rate for '+q.device+' in '+geo+(q.date?' on '+q.date:''):'Does not offer '+svc}}
   const cur=base.cur||o.cur||'USD',fxv=ix.FX[String(cur).toUpperCase()]||null,fm=x=>fxv?'$'+(x*fxv).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}):fmtN(x)+' '+cur;
   const baseMethod=String(o.base||'PER_EVENT').toUpperCase();
   let baseAmt=base.rate,baseDet=base.svc+' '+(base.hours==='All'?'':H+' ')+'rate';
@@ -271,44 +261,33 @@ function costFor(m,vn,q){
       if(er&&(er.svc===svc||er.svc==='All'||!er.svc)){lines.push({k:'ext',label:'Extended time',amt:er.rate*ex,det:r2(ex)+' h beyond '+incl+' h x '+fm(er.rate)+'/h'})}
       else{incomplete=true;lines.push({k:'ext',label:'Extended time',amt:0,det:r2(ex)+' h beyond '+incl+' h - no extended rate in the rate card',q:1})}}}
   /* 7. travel */
-  const trHrs=q.travelHrs!==''&&q.travelHrs!==null&&q.travelHrs!==undefined&&!isNaN(+q.travelHrs)?+q.travelHrs:(km!==null?r2(2*km/60):null);
-  const trNote=q.travelHrs!==''&&q.travelHrs!==null&&q.travelHrs!==undefined?'':' (estimated: round trip at 60 km/h)';
   if(method==='POSTAL'){
     if(fee!==null)lines.push({k:'trv',label:'Travel',amt:fee,det:(zone||'')+' by '+zoneSrc});
     else if(postal){lines.push({k:'trv',label:'Travel',amt:0,det:'Zone A assumed - postal code not in the vendor\'s travel list'});F('info','Postal code not in '+vn+'\'s travel list: Zone A (no travel fee) assumed')}
-    else if(vn==='Barrister USA'&&dU!==null&&dU<=50)lines.push({k:'trv',label:'Travel',amt:0,det:'Zone A (under 50 mi)'});
-    else if(vn==='Symtech'&&km!==null&&km<80)lines.push({k:'trv',label:'Travel',amt:0,det:'Zone A (under 80 km)'});
     else{let rg='';const t3=P['Zone (Postal)'];if(t3){let lo=Infinity,hi=0;t3.forEach(h=>{const f=+h.fee||0;if(f>0){lo=Math.min(lo,f);hi=Math.max(hi,f)}});if(hi)rg=' (0 or '+fm(lo)+'-'+fm(hi)+')'}
       lines.push({k:'trv',label:'Travel',amt:0,det:'Fee depends on the postal code'+rg+' - enter it',q:1})}}
   else if(method==='MANUAL'){
-    const fr=+o.free||0;if(dU!==null&&dU<=fr)lines.push({k:'trv',label:'Travel',amt:0,det:'Within '+fr+' '+(unit||'mi')+' - no travel'});
-    else lines.push({k:'trv',label:'Travel',amt:0,det:(dU===null?'Free within '+fr+' '+(unit||'mi')+'; beyond that':'Beyond '+fr+' '+(unit||'mi')+':')+' flat fee per postal code (not in the rate card)',q:1})}
+    lines.push({k:'trv',label:'Travel',amt:0,det:'Free within '+(+o.free||0)+' '+(unit||'mi')+'; beyond that flat fee per postal code (not in the rate card)',q:1})}
   else if(method==='ZONE'){
     if(zone){
       if(/quote/i.test(zone)){lines.push({k:'trv',label:'Travel',amt:0,det:zone+' - vendor quote',q:1})}
       else{const tr=pick(rs,r=>r.cat==='Travel'&&r.svc===zone,geo,'All',zone,H,q.date);
         if(!tr){const first=/zone (a|1)$/i.test(zone)||/^EXC Zone 1$/.test(zone)===false&&/zone 1$/i.test(zone);lines.push({k:'trv',label:'Travel',amt:0,det:zone+(first?' - no travel charge':' - no rate in the rate card'),q:first?0:1})}
-        else if(/per hour/i.test(tr.unit||'')){
-          if(trHrs===null){lines.push({k:'trv',label:'Travel',amt:0,det:zone+': '+fm(tr.rate)+'/h - enter travel time',q:1})}
-          else lines.push({k:'trv',label:'Travel',amt:tr.rate*trHrs,det:zone+': '+trHrs+' h x '+fm(tr.rate)+'/h'+trNote})}
+        else if(/per hour/i.test(tr.unit||''))lines.push({k:'trv',label:'Travel',amt:0,det:zone+': '+fm(tr.rate)+'/h - enter travel time',q:1});
         else lines.push({k:'trv',label:'Travel',amt:tr.rate,det:zone+(zoneSrc&&zoneSrc!=='assumed'?' ('+zoneSrc+')':'')})}}
     else lines.push({k:'trv',label:'Travel',amt:0,det:'No travel zone found - assumed none',q:1})}
   else if(method==='PER_KM'){
     const tr=pick(rs,r=>r.cat==='Travel'&&/km/i.test(r.unit||''),geo,'All',undefined,H,q.date),fr=+o.free||0,rt=/round-trip|both directions/i.test((o.notes||'')+' '+((tr&&tr.notes)||''));
-    if(km===null)lines.push({k:'trv',label:'Travel',amt:0,det:'Per km beyond '+fr+' km'+(rt?' (round trip)':'')+' - enter the distance',q:1});
-    else{const d=Math.max(0,(rt?2*km:km)-fr);lines.push({k:'trv',label:'Travel',amt:tr?tr.rate*d:0,det:tr?r2(d)+' km x '+fm(tr.rate)+'/km'+(rt?' (round trip, first '+fr+' km free)':' (first '+fr+' km free)'):'no per-km rate',q:tr?0:1})}}
+    lines.push({k:'trv',label:'Travel',amt:0,det:'Per km beyond '+fr+' km'+(rt?' (round trip)':'')+' - enter the distance',q:1})}
   else if(method==='HOURLY'){
     const tr=pick(rs,r=>r.cat==='Travel',geo,'All',undefined,H,q.date);
-    if(trHrs===null){const h1=1;lines.push({k:'trv',label:'Travel',amt:tr?tr.rate*h1:0,det:'Assumed '+h1+' h x '+(tr?fm(tr.rate):'?')+'/h (billed by the minute)'})}
-    else lines.push({k:'trv',label:'Travel',amt:tr?tr.rate*trHrs:0,det:trHrs+' h x '+(tr?fm(tr.rate):'?')+'/h'+trNote})}
+    lines.push({k:'trv',label:'Travel',amt:tr?tr.rate:0,det:'Assumed 1 h x '+(tr?fm(tr.rate):'?')+'/h (billed by the minute)'})}
   else if(method==='MPH'){
-    const tr=pick(rs,r=>r.cat==='Travel',geo,'All',undefined,H,q.date),fr=+o.free||50,mph=+o.mph||37;
-    if(dU===null)lines.push({k:'trv',label:'Travel',amt:0,det:'Assumed within '+fr+' mi (paid beyond at '+mph+' mph)'});
-    else{const h=Math.max(0,dU-fr)/mph;lines.push({k:'trv',label:'Travel',amt:tr?tr.rate*h:0,det:h>0?'('+Math.round(dU)+' - '+fr+' mi) / '+mph+' mph = '+r2(h)+' h x '+(tr?fm(tr.rate):'?')+'/h':'Within '+fr+' mi - no travel'})}}
+    lines.push({k:'trv',label:'Travel',amt:0,det:'Assumed within '+(+o.free||50)+' mi (paid beyond at '+(+o.mph||37)+' mph)'})}
   /* 8. lift */
   if(q.lift){const thd=q.liftT==='thd'?pick(rs,r=>r.cat==='Lift'&&r.svc===q.lift+' Lift THD',geo,'All',q.lift+' Lift THD',H,q.date):null;
     const lr=thd||pick(rs,r=>r.cat==='Lift'&&r.svc===q.lift,geo,'All',q.lift,H,q.date);if(thd)F('info','THD lift: Home Depot rental rate used');
-    if(lr){lines.push({k:'lift',label:'Lift - '+q.lift,amt:lr.rate*(+q.liftQty||1),det:fm(lr.rate)+' '+(lr.unit||'')+((+q.liftQty||1)>1?' x '+q.liftQty:'')});
+    if(lr){lines.push({k:'lift',label:'Lift - '+q.lift,amt:lr.rate,det:fm(lr.rate)+' '+(lr.unit||'')});
       if(/\(4h\)/.test(lr.unit||'')&&hrs>4.5&&!/ladder/i.test(q.lift))F('info','Lift priced per 4 h event - longer visits may add rental hours')}
     else{incomplete=true;lines.push({k:'lift',label:'Lift - '+q.lift,amt:0,det:'Not in this vendor\'s rate card - quote needed',q:1})}}
   /* 9. spotter */
@@ -435,7 +414,7 @@ function unpackModel(o){
   const R=o.sheets.Rate_Card;if(R&&!Array.isArray(R)){const rows=new Array(R.n);for(let i=0;i<R.n;i++){const r=new Array(R.cols.length);for(let j=0;j<R.cols.length;j++)r[j]=R.cols[j][0][R.cols[j][1][i]];rows[i]=r}m.sheets.Rate_Card=rows}
   m.geoPacked=(o.geoPacked||[]).map(g=>{const t=String(g[6]);const mm=/^#(\d+):/.exec(t);if(!mm)return g;const w=+mm[1];let p=0;const out=t.slice(mm[0].length).split(',').map(d=>{p+=parseInt(d,36);return String(p).padStart(w,'0')});return g.slice(0,6).concat([out.join('|')])});
   return m}
-root.RC={packModel,unpackModel,siteLists,siteTz,zipState,deviceOf,billSvc,acctOnly,TZ_COUNTRY,SPEC,ORDER,buildModel,mergeModel,validate,diff,index,options,statesFor,costFor,rank,toWorkbook,rawFromSheetJS,rowObj,unpackGeo,fmtN,resetIndex:()=>{IX=null;IXM=null}};
+root.RC={packModel,unpackModel,siteLists,siteTz,deviceOf,acctOnly,SPEC,ORDER,buildModel,mergeModel,validate,diff,index,options,rank,toWorkbook,rawFromSheetJS,rowObj,unpackGeo,resetIndex:()=>{IX=null;IXM=null}};
 })(typeof window!=='undefined'?window:globalThis);
 
 /* Dec 19: Vendor Selector — a tile in "Tools for this case" opens it as a pop-up. It ranks the vendors of the rate card by
@@ -452,7 +431,7 @@ root.RC={packModel,unpackModel,siteLists,siteTz,zipState,deviceOf,billSvc,acctOn
 const VS={m:null,mP:null,cfg:null,cfgSub:null,asset:'',fx:null,fxAt:0,cid:'',tab:'find',acct:{},sites:{},sitesAt:{},lists:{states:[],cities:[],postals:[]},pc:{k:'',v:[]},auto:{},last:null,pend:null,lastImp:null,err:''};
 window.__VS=VS;
 const H=36e5,p2=n=>String(n).padStart(2,'0');
-const usd=window.__vsUsd=x=>'$'+(+x||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const usd=x=>'$'+(+x||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const ok=()=>!!(typeof DBON!=='undefined'&&DBON&&!SIMON&&dbq);
 const canRates=()=>typeof ME!=='undefined'&&ME&&ME.role==='manager';
 const SLA=[['NBD|RESPONSE_TIME','NBD · next business day'],['4HR|REPAIR_TIME','4hr call to repair'],['6HR|REPAIR_TIME','6hr call to repair'],['2HR|RESPONSE_TIME','2hr response'],['3HR|RESPONSE_TIME','3hr response'],['4HR|RESPONSE_TIME','4hr response'],['6HR|RESPONSE_TIME','6hr response'],['3HR|REPAIR_TIME','3hr call to repair'],['5HR|REPAIR_TIME','5hr call to repair'],['SBD|ANY','Same business day'],['BE|ANY','Best effort']];
@@ -570,8 +549,7 @@ function shell(){
   return m}
 function vsClose(){const m=document.getElementById('vs-modal');if(m)m.style.display='none';VS.cid=''}
 window.__vsClose=vsClose;
-async function vsOpen(cid,tab){
-  if(tab==='rates'){try{openSettings();setTabTo('tz');setTimeout(()=>{const e=document.getElementById('vs-rates');if(e)e.scrollIntoView({block:'start'})},60)}catch(e){}return}
+async function vsOpen(cid){
   const c=getCase(cid);if(!c){note('Case not found');return}
   const m=shell();VS.cid=cid;VS.tab='find';m.style.display='flex';startWatch();
   if(!VS.m)$('vs-bd').innerHTML='<div class="empty">Loading the rate card…</div>';
@@ -585,6 +563,8 @@ async function vsOpen(cid,tab){
 }
 window.__vsReal=vsOpen;
 /* Dec 19 (speed): the rate card is opened and indexed while PAT is idle, so the first click opens the selector at once */
+/* Dec 23: the vendor names of the rate card, for the lists in the Vendor Escalation workbook */
+window.__vsVendors=async()=>{const m=await loadModel();return [...new Set(m.sheets.Vendor_Rules.map(r=>String(RC.rowObj('Vendor_Rules',r).vendor||'').trim()).filter(Boolean))]};
 window.__vsWarm=function(){if(VS.m||VS.mP)return false;if(!ok())return false;try{loadModel().then(()=>watchCfg(),()=>{})}catch(e){}return true};
 function build(){
   $('vs-bd').innerHTML='<div id="vs-find"><div class="vs-card vs-case" id="vs-case"></div><div class="vs-grid"><form class="vs-card" id="vs-f" autocomplete="off" onsubmit="return false">'+
@@ -696,7 +676,7 @@ function rankAll(){
   const list=r0.ranked.map(x=>{const per=[x.usd],miss=[];for(let i=1;i<n;i++){const y=R[i].ranked.find(v=>v.vendor===x.vendor);per.push(y?y.usd:null);if(!y)miss.push(VS.vis[i].label)}
     const tot=Math.round(per.reduce((a,b)=>a+(b||0),0)*100)/100;return Object.assign(Object.create(Object.getPrototypeOf(x)),x,{per,tot,miss,incomplete:x.incomplete||miss.length>0||R.slice(1).some(r=>{const y=r.ranked.find(v=>v.vendor===x.vendor);return y&&y.incomplete})})});
   list.sort((a,b)=>(a.incomplete-b.incomplete)||a.tot-b.tot);return {R,list,r0}}
-function runPanel(c,A){
+function runPanel(c){
   const box=$('vs-run');if(!box)return;const R=vsRun(c);
   if(!c.vendor){box.style.display=(VS.vis&&VS.vis.length>1)?'':'none';box.innerHTML='<h5>Running estimated cost</h5><div class="pv">'+VS.vis.length+' visits on this case (first visit + '+(VS.vis.length-1)+' revisit'+(VS.vis.length>2?'s':'')+'). Select a vendor to start the running estimate.</div>';return}
   box.style.display='';box.innerHTML='<h5>Running estimated cost · '+esc(c.vendor.name)+'</h5><div style="overflow-x:auto"><table><tbody>'+R.visits.map(v=>{const V=VS.vis.find(x=>x.k===v.k)||{};return '<tr><td>'+esc(v.label)+(V.rv?' <span style="color:#5d7179">· '+esc(rvLabel(V.rv))+(V.rv.tid?' · '+esc(V.rv.tid):'')+'</span>':'')+'</td><td class="n">'+usd(v.usd)+(v.est?' <span class="tag">first visit\'s estimate</span>':'')+'</td></tr>'}).join('')+
@@ -715,7 +695,7 @@ function draw(){
   if(!isOpen()||!$('vs-sum')||!VS.m)return;const c=getCase(VS.cid);if(!c)return;const q=query();localLine(q);
   if(!q.country){$('vs-sum').innerHTML='<h3>Choose the site country</h3>';$('vs-asm').textContent='';$('vs-pod').innerHTML='<div class="vs-card empty" style="grid-column:1/-1">The site is not in the case yet. Pick it once: PAT remembers it for the next case of this account and store.</div>';$('vs-more').style.display='none';runPanel(c,null);return}
   const A=rankAll(),r=A.r0,list=A.list,top=list.slice(0,3),st=(SLA.find(s=>s[0]===$('vs-sla').value)||['',''])[1],any=r.ranked[0],nv=VS.vis.length,multi=nv>1;VS.last=A;
-  if(VS.acct[acctKey(c.account)])keepRun(c,A);runPanel(c,A);
+  if(VS.acct[acctKey(c.account)])keepRun(c,A);runPanel(c);
   $('vs-sum').innerHTML='<h3>'+(top.length?'Top '+top.length+' for '+esc(q.country):'No priced vendor for '+esc(q.country))+'</h3><span class="m">'+esc(q.device)+' · '+esc(st)+(q.lift?' · '+esc(q.lift):'')+(q.spotter?' · spotter':'')+(multi?' · '+nv+' visits':'')+'</span>'+(any?'<span class="chip '+(any.ioh?'i':'o')+'">'+(any.ioh?'In office hours':'Out of office hours'+(any.why?': '+esc(any.why):''))+'</span>':'');
   $('vs-asm').textContent=(multi?'Ranked by the total for all '+nv+' visits of the case (each priced at its own window). ':'')+'Standard visit: '+(q._len&&q._len<2?(Math.round(q._len*10)/10)+' h':'2 h')+' onsite from the window start. Travel from the '+(POSTAL_C.includes(q.country)?'postal code':'state or city')+' where the vendor\'s zones list it, otherwise the nearest zone.';
   if(!top.length)$('vs-pod').innerHTML='<div class="vs-card empty" style="grid-column:1/-1">'+(r.fixed.length?'Covered by a fixed-fee contract (see below).':'No vendor in the rate card covers this country, device and service level.')+'</div>';
