@@ -180,6 +180,22 @@ class MongoCache(unittest.TestCase):
         self.assertEqual(sorted(s2["cases"]["docs"]), ["a", "b"])
         self.assertEqual(s2["cases"]["version"], self.s.versions()["cases"])
 
+    def test_lunch_and_break_times_are_read_only_by_the_reports(self):
+        """Dec 29: auxlog is not sent with the page, and a new record in it sends nothing to the open pages."""
+        app.execute(self.s, "put", {"c": "cases", "id": "a", "data": {"ts": 1}})
+        rec = {"n": "Test Amy", "r": "Lunch", "ts": 1000, "b": 90000}
+        app.execute(self.s, "put", {"c": "auxlog", "id": "Test_Amy_1000", "data": rec})
+        self.assertNotIn("auxlog", self.s.snapshot())
+        have = {"cases": self.s.versions()["cases"], "auxlog": self.s.versions()["auxlog"]}
+        app.execute(self.s, "put", {"c": "auxlog", "id": "Test_Amy_2000", "data": dict(rec, ts=2000)})
+        br, m = app.Bridge(self.s), {"cid": "p", "tick": 1, "have": have, "reqs": []}
+        br.handle(m)
+        out = br.reply(m)
+        self.assertFalse(out.get("fresh"))
+        self.assertFalse(out.get("delta"))
+        r = app.execute(self.s, "list", {"c": "auxlog", "w": [["ts", ">=", 0], ["ts", "<", 5000]]})
+        self.assertEqual([i["data"] for i in r["items"]][0], rec)
+
     def test_opening_rereads_only_what_changed_and_skips_attendance(self):
         app.execute(self.s, "put", {"c": "cases", "id": "a", "data": {"ts": 1}})
         app.execute(self.s, "put", {"c": "ann", "id": "x", "data": {"ts": 1}})

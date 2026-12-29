@@ -24,6 +24,8 @@ if os.environ.get("SEED"):
             store.put(_c, _i, _d)
     if MONGO: fake_mongo.LAT = _lat
     del _seed
+# Dec 23: with MONGO=1, POST /rawdb {"c", "del": [ids], "set": {id: doc}} makes a change in MongoDB itself, not through the app
+# (someone corrects or deletes a record in Atlas); "watch": seconds between two checks of the app for such changes.
 # Dec 2: LIGHT=1 makes the store behave like a freshly started MongoDB server (no change counters in memory yet, first answer
 # from the packed copy) and answers whole-page runs the light way, as streamlit_app does when the page opens
 LIGHT = os.environ.get("LIGHT", "0") == "1"
@@ -86,7 +88,15 @@ class H(BaseHTTPRequestHandler):
             return
         self._send(PAGE if self.path.startswith("/app") else HOST, "text/html; charset=utf-8")
     def do_POST(self):
-        m = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); sid, value = m["sid"], m.get("value")
+        m = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/rawdb":
+            if not MONGO: return self._send(json.dumps({"no": "needs MONGO=1"}), "application/json")
+            if m.get("watch"): app.ATT_WATCH_S = float(m["watch"])
+            col = store.db[m["c"]]
+            for i in m.get("del") or []: col.d.pop(i, None)
+            for i, d in (m.get("set") or {}).items(): col.d[i] = dict(d, _id=i)
+            return self._send(json.dumps({"ids": sorted(col.d)}), "application/json")
+        sid, value = m["sid"], m.get("value")
         time.sleep(DELAY)
         with (SL.setdefault(sid, threading.Lock()) if MONGO else L):   # MONGO=1: sessions run at the same time, like Streamlit
             if self.path == "/pre":

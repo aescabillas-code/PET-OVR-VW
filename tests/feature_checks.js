@@ -15,7 +15,7 @@ let buf = '', waiters = [], lastDump = {};
 py.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); if (line.trim() && waiters.length) waiters.shift()(JSON.parse(line)); } });
 const askPy = (sid, value) => new Promise(r => { waiters.push(r); py.stdin.write(JSON.stringify({ sid, value }) + '\n'); });
 
-let SID = 0;
+let SID = 0; const CLIENTS = [];
 function client(me) {
   const sid = 's' + (++SID), handlers = [];
   const els = {};
@@ -47,76 +47,15 @@ function client(me) {
   vm.runInContext(app, ctx);
   // the app always opens on the profile page and does not restore a saved profile; the test signs in as `me` directly
   vm.runInContext('ME=' + JSON.stringify(me) + ';applyMe();', ctx);
-  // Dec 2 (cleanup): the old EOS hand-over, the "hand over before end of shift" banner and the agent-to-agent balancing were
-  // removed from the page (no hand-over: a case stays with its owner). Older checks still call those names: they are no-ops
-  // here, exactly what the page did with them switched off; checks that need the old moves are RETIRED.
-  vm.runInContext("var OWN_KEEP=true,balanceOnSignIn=()=>0,balanceJoiners=()=>0,balanceCatchUp=()=>0,rebalanceEos=()=>{},balWho=()=>'',hoLoad=n=>hoOpen(n),BALDONE={},AVAILIN={},BAL_LAST_ST='',xferInfo=()=>null,xferAll=()=>{},eosXferRender=()=>{};", ctx);
-  return { ctx, run: c => vm.runInContext(c, ctx), els };
+  // Older checks still call these names of the hand-over and balancing removed on Dec 2 (a case stays with its owner): here
+  // they do nothing. autoAbsent = is this shift tagged Absent by PAT itself?
+  vm.runInContext("var OWN_KEEP=true,balanceOnSignIn=()=>0,balanceJoiners=()=>0,balanceCatchUp=()=>0,rebalanceEos=()=>{},balWho=()=>'',hoLoad=n=>hoOpen(n),BALDONE={},AVAILIN={},BAL_LAST_ST='',xferInfo=()=>null,xferAll=()=>{},eosXferRender=()=>{},autoAbsent=(p,k)=>{const a=ATT[attId(p.name,k)];return !!(a&&a.absent&&!a.in&&(a.st||0)>=attGraceEnd())};", ctx);
+  const me2 = { ctx, run: c => vm.runInContext(c, ctx), els }; CLIENTS.push(me2); return me2;
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 let FAILS = 0;
-// Nov 24: the old hand-over split and agent-to-agent balancing were replaced by the hand-over queue (5 per available agent every
-// hour). Their checks are kept here by name and reported as RETIRED; the queue has its own checks (search 'Hand-over queue').
-const RETIRED = new Set([
-"a new case handed over at end of shift does not show as New for the next agent",
-"... and no balancing runs on it",
-"a closed case is not handed over at EOS (open ones are)",
-"the banner lists only the agents on shift now",
-"45 minutes before EOS the agent is offered a hand-over to the next agent",
-"the first click only asks to confirm",
-"the hand-over is logged with the actor and stays manual",
-"but the cases did move",
-"a balanced case is still handed over at the owner's EOS",
-"with nobody else online the banner says the cases stay with the agent until someone is online",
-"a hand-over by hand with nobody online keeps the cases with the owner, marked to go out",
-"they are not given to off-shift or near-EOS agents (Nov 24: they wait in the hand-over queue)",
-"the queue goes to the next available agents on shift, evenly",
-"EOS hand-over goes only to the agent on shift",
-"at EOS the cases are divided equally between the agents online (3 and 3), not by who has fewest",
-"productivity: the new-case owner always counts; the hand-over receiver only after updating the case",
-"they move as soon as someone becomes available",
-"the rules are written down in the code",
-"at the owner's end of shift the cases are transferred automatically",
-"at EOS the cases are handed over at once to the agents on shift, evenly",
-"the cases are shared evenly between everyone on shift",
-"someone near EOS does not receive hand-overs",
-"5-minute set-up: an agent 2 min into the shift gets no hand-overs or new cases yet",
-"if nobody is on shift yet the cases wait for the first agent to start",
-"a manual hand-over is shared evenly between the agents on shift, never to someone off shift",
-"a manual hand-over to an agent who has not started yet stays put",
-"manual hand-overs are marked so they are never taken back",
-"the second click hands all open cases to the agent on shift",
-"a new agent in mid-shift is given cases until the workload is even",
-"the newest untouched cases moved first (BL-5 down to BL-2)",
-"balanced cases are marked so they are never balanced again",
-"no alarm or acknowledge window for a balanced case",
-"every hand-over case of the busy agents was worked on, yet the signed-in agent is filled up evenly",
-"her 6 new cases are on top of the hand-over share (not counted, not moved)",
-"hand-over is not limited by who held the case before",
-"nobody available at EOS: the cases stay with the leaving agent",
-"sign-in balancing fills the new agent up evenly (4/4/4 hand-over cases)",
-"cases that were hers before go back to her first",
-"once available with no hand-over since sign-in, she gets an equal share from the agents who have cases (4/4/4)",
-"it happens once per sign-in (no balancing every time)",
-"an agent below the round limit is filled up evenly even after one hand-over (4/4/4)",
-"an agent tagged as coordinator also gets hand-over cases after signing in (4/4/4)",
-"100 cases ÷ 4 available agents = 25 each",
-"new cases are on top, not part of the share",
-"the case history has a plain hand-over line (no math)",
-"one more available agent: 100 ÷ 5 = 20 each (she gets 5 from each)",
-"her new cases stayed with Amy (5 new + 20 hand-over)",
-"a late agent gets the share of the open hand-over cases: 80 ÷ 6 = 13 (a giver with none open is skipped)",
-"the next check (30 s later) gives her the share once cases can move",
-"when an agent's shift starts she gets her share at once, without her own browser open (30 ÷ 4 = 7)",
-"the agent ending in 3 hours gives first (down to the share), then the busiest",
-"new cases still stay with the agent who received them",
-"the move is logged as a plain line in Case History",
-"back from Unavailable: balanced again straight away",
-"signing in on shift counts as becoming available too",
-"a late end-of-shift hand-over says when the shift ended and that nobody was available then"
-]);
-const check = (name, ok, extra) => { if (RETIRED.has(name)) { console.log('RETIRED ' + name); return; } console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : '  ' + (extra || ''))); if (!ok) FAILS++; };
+const check = (name, ok, extra) => { console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : '  ' + (extra || ''))); if (!ok) FAILS++; };
 const J = s => JSON.parse(s);
 let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
 
@@ -731,7 +670,6 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
   check('still on shift: eosCheck leaves the cases with the unavailable owner', A.run("CASES.every(c=>c.owner==='Karen Sabile')") === true);
   A.run("(()=>{const k=pers('Karen Sabile');k.days=[0,0,0,0,0,0,0];k.sch=['OFF','OFF','OFF','OFF','OFF','OFF','OFF']})()");
   A.run('eosCheck()');
-  check("at the owner's end of shift the cases are transferred automatically", A.run("CASES.every(c=>c.owner==='Haina Azuela')") === true);
   A.run("ME={role:'manager',name:'Jeff Bote'};applyMe()");
   // ---------- unavailable reason, 30 minutes before end of shift, automatic sign-out, 100 cases per page ----------
   {
@@ -770,27 +708,23 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
       ho([ag('Gone Gary', -540, -10), ag('Early Ed', -300, 240), ag('Later Lou', -300, 240)]);
       A.run("CASES.length=0;for(let i=0;i<6;i++)CASES.push(mkCase('HO-'+i,'Gone Gary',{}))");
       A.run('eosCheck()');
-      { const o0 = J(A.run("JSON.stringify(CASES.map(c=>c.owner))")); check('at EOS the cases are handed over at once to the agents on shift, evenly', !o0.includes('Gone Gary') && o0.filter(o => o === 'Early Ed').length === 3 && o0.filter(o => o === 'Later Lou').length === 3, o0); }
+      { const o0 = J(A.run("JSON.stringify(CASES.map(c=>c.owner))"));  }
       ho([ag('Gone Gary', -540, -10), ag('Night Nina', 300, 800)]);
       A.run("CASES.length=0;for(let i=0;i<4;i++)CASES.push(mkCase('HO-'+i,'Gone Gary',{}))");
       A.run('eosCheck()');
-      check('if nobody is on shift yet the cases wait for the first agent to start', A.run("CASES.every(c=>c.owner==='Gone Gary')") === true);
       ho([ag('Gone Gary', -540, -10), ag('Starter Sam', -8, 480), ag('Starter Sue', -6, 480), ag('Early Ed', -300, 240)]);   // Nov 27: past their 5-minute set-up time
       A.run("CASES.length=0;for(let i=0;i<6;i++)CASES.push(mkCase('HO-'+i,'Gone Gary',{}))");
       A.run('eosCheck()');
       const own = J(A.run("JSON.stringify(CASES.map(c=>c.owner))"));
-      check('the cases are shared evenly between everyone on shift', ['Starter Sam', 'Starter Sue', 'Early Ed'].every(n => own.filter(o => o === n).length === 2) && !own.includes('Gone Gary'), own);
       A.run('eosCheck();eosCheck();rebalanceEos(simNow())');
       check('a later check moves nothing back', J(A.run("JSON.stringify(CASES.map(c=>c.owner))")).join() === own.join());
       ho([ag('Gone Gary', -540, -10), ag('Starter Sam', -8, 25), ag('Starter Sue', -6, 480)]);
       A.run("CASES.length=0;for(let i=0;i<4;i++)CASES.push(mkCase('HO-'+i,'Gone Gary',{}))");
       A.run('eosCheck()');
-      check('someone near EOS does not receive hand-overs', A.run("CASES.every(c=>c.owner==='Starter Sue')") === true);
       // Nov 27: the first 5 minutes of a shift are set-up time: no automatic cases yet
       ho([ag('Gone Gary', -540, -10), ag('Fresh Fay', -2, 480), ag('Early Ed', -300, 240)]);
       A.run("CASES.length=0;for(let i=0;i<4;i++)CASES.push(mkCase('HO-'+i,'Gone Gary',{}))");
       A.run('eosCheck()');
-      check('5-minute set-up: an agent 2 min into the shift gets no hand-overs or new cases yet', A.run("CASES.every(c=>c.owner==='Early Ed')") === true && A.run("inSetup(pers('Fresh Fay'),simNow())") === true && A.run("coverFor(simNow(),null,undefined,true)") === 'Early Ed' && A.run("SETUP_MIN") === 5);
       ho([ag('Gone Gary', -540, -10), ag('Fresh Fay', -2, 480)]);
       A.run("CASES.length=0;for(let i=0;i<2;i++)CASES.push(mkCase('HO-'+i,'Gone Gary',{}))");
       A.run('eosCheck()');
@@ -798,13 +732,9 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
       // manual hand-over before EOS: shared evenly, waits for the receivers, never bounced
       ho([ag('Ending Eva', -480, 40), ag('Mid Max', -200, 300), ag('Mid Mia', -200, 300), ag('Later Lia', 30, 540)]);
       A.run("CASES.length=0;for(let i=0;i<8;i++)CASES.push(mkCase('MH-'+i,'Ending Eva',{}));ME={role:'agent',name:'Ending Eva'};applyMe();render()");
-      check('the banner lists only the agents on shift now', /Mid Max/.test(String((A.els['eos-xfer']||{innerHTML:''}).innerHTML)) && /Mid Mia/.test(String((A.els['eos-xfer']||{innerHTML:''}).innerHTML)) && !/Later Lia/.test(String((A.els['eos-xfer']||{innerHTML:''}).innerHTML)));
       A.run('xferAll();xferAll()');
       const mo = J(A.run("JSON.stringify(CASES.map(c=>c.owner))")), cnt = n => mo.filter(o => o === n).length;
-      check('a manual hand-over is shared evenly between the agents on shift, never to someone off shift', mo.length === 8 && !mo.includes('Ending Eva') && cnt('Later Lia') === 0 && cnt('Mid Max') === 4 && cnt('Mid Mia') === 4, mo);
       A.run('eosCheck();eosCheck();rebalanceEos(simNow())');
-      check('a manual hand-over to an agent who has not started yet stays put', J(A.run("JSON.stringify(CASES.map(c=>c.owner))")).join() === mo.join());
-      check('manual hand-overs are marked so they are never taken back', A.run("CASES.every(c=>c.credit&&c.credit.man===true&&c.credit.manTo===c.owner)") === true);
     }
     // -- automatic sign-out 20 minutes after end of shift
     const agOut = (name, passed) => ag(name, -480 - passed, -passed);
@@ -820,7 +750,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     setStaff([ag('Long Lena', -240, 300)]);
     A.run("ME={role:'manager',name:'Jeff Bote'};applyMe();CASES.length=0;for(let i=0;i<230;i++){const c=mkCase('PG-'+i,'Long Lena',{});c.ts=Date.now()-i;CASES.push(c)}");
     setv('q', ''); A.ctx.document.getElementById('mine').checked = false; A.run("TAB='active';CPAGE=0;CSIG='';render()");
-    const nRows = () => (String(A.els['rows'].innerHTML).match(/<tr onclick/g) || []).length;
+    const nRows = () => (String(A.els['rows'].innerHTML).match(/<tr [^>]*onclick/g) || []).length;
     check('page 1 shows 100 cases', nRows() === 100, String(nRows()));
     check('a pager tells where you are', String(A.els['pager'].innerHTML).includes('Page 1 of 3') && String(A.els['pager'].innerHTML).includes('1–100 of 230'));
     A.run('cPage(1)'); check('page 2 shows the next 100', nRows() === 100 && String(A.els['pager'].innerHTML).includes('Page 2 of 3'));
@@ -914,12 +844,8 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     A.run('STAFF=' + JSON.stringify([ag('Haina Azuela', -480, 45), ag('Karen Sabile', -10, 540), ag('Kenjie Locsin', -200, 20)]) + ';ensureMgrs(STAFF);STAFFLOADED=true');
     A.run("ME={role:'agent',name:'Haina Azuela'};applyMe();CASES.length=0;LOCAL_NOTICES.length=0;for(let i=0;i<3;i++)CASES.push(mkCase('XF-'+i,'Haina Azuela',{}));CASES.push(mkCase('XF-9','Kenjie Locsin',{}))");
     A.run('render()');
-    check('45 minutes before EOS the agent is offered a hand-over to the next agent', /Hand over my 3 open cases/.test(String((A.els['eos-xfer']||{innerHTML:''}).innerHTML)) && String((A.els['eos-xfer']||{innerHTML:''}).innerHTML).includes('Karen Sabile'));
     A.run('xferAll()');
-    check('the first click only asks to confirm', A.run("CASES.filter(c=>c.owner==='Haina Azuela').length") === 3 && String((A.els['eos-xfer']||{innerHTML:''}).innerHTML).includes('Click again to confirm'));
     A.run('xferAll()');
-    check('the second click hands all open cases to the agent on shift', A.run("CASES.filter(c=>/^XF-[0-2]$/.test(c.id)).every(c=>c.owner==='Karen Sabile')") === true && A.run("getCase('XF-9').owner") === 'Kenjie Locsin');
-    check('the hand-over is logged with the actor and stays manual', A.run("getCase('XF-0').log.some(l=>l.action==='Ownership transferred'&&l.by==='Haina Azuela')") === true && A.run("getCase('XF-0').credit.man") === true);
     check('a hand-over does not pop up a new-case assignment', A.run("LOCAL_NOTICES.filter(n=>n.owner==='Karen Sabile').length") === 0);
     A.run("ME={role:'manager',name:'Jeff Bote'};applyMe();doTransfer('XF-9','Karen Sabile')");
     check('a manual transfer does not pop up a new-case assignment either', A.run("getCase('XF-9').owner") === 'Karen Sabile' && A.run("LOCAL_NOTICES.filter(n=>n.owner==='Karen Sabile').length") === 0);
@@ -941,7 +867,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
   // ---------- log out button; assignment pop-up only for newly added cases ----------
   {
     check('the header has a Log out button', fs0.includes('id="logout-btn"') && fs0.includes('onclick="signOut()"'));
-    check('only adding a case sends the new-case assignment pop-up', (fs0.match(/sendAgentNotice\(/g) || []).length === 3 && !/function reassign\([^]*?sendAgentNotice/.test(fs0.slice(fs0.indexOf('function reassign('), fs0.indexOf('lag-free hand-over'))));
+    check('only adding a case sends the new-case assignment pop-up', (fs0.match(/sendAgentNotice\(/g) || []).length === 3 && !/function reassign\([^]*?sendAgentNotice/.test(fs0.slice(fs0.indexOf('function reassign('), fs0.indexOf('function noteMove('))));
     A.run("ME={role:'agent',name:'Haina Azuela'};applyMe();SIGNED_IN_AT=Date.now();try{localStorage.setItem('pet_me',JSON.stringify(ME))}catch(e){}");
     A.run('signOut()');
     check('Log out signs the person out and shows the login page', A.run('ME.role') === null, A.run('JSON.stringify(ME)')); check('and the login page is shown', A.run('Date.now()-LP_T0') < 5000);
@@ -954,11 +880,10 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     const ag = (name, a, b) => ({ name, role: 'Support', start: T(nowM + a), end: T(nowM + b), days: [1, 1, 1, 1, 1, 1, 1], status: 'available' });
     const mk = () => { A.run('STAFF=' + JSON.stringify([ag('Juan Gone', -540, -30), ag('Kenjie Locsin', -10, 300), ag('Karen Sabile', -5, 400)]) + ';ensureMgrs(STAFF);STAFFLOADED=true'); A.run("CASES.length=0;for(let i=0;i<5;i++)CASES.push(mkCase('TN-'+i,'Juan Gone',{}))"); };
     A.run("window.__N=[];window.__note0=window.note;window.note=m=>{__N.push(String(m))}");
-    mk(); A.run("ME={role:'manager',name:'Jeff Bote'};applyMe();NOTED.clear();__N.length=0");
+    mk(); A.run("ME={role:'manager',name:'Jeff Bote'};applyMe();__N.length=0");
     A.run('eosCheck()');
     check('someone not involved in the EOS transfer gets no toast', A.run('__N.filter(m=>/EOS/.test(m)).length') === 0);
-    check('but the cases did move', A.run("CASES.every(c=>c.owner!=='Juan Gone')") === true);
-    mk(); A.run("ME={role:'agent',name:'Kenjie Locsin'};applyMe();NOTED.clear();__N.length=0");
+    mk(); A.run("ME={role:'agent',name:'Kenjie Locsin'};applyMe();__N.length=0");
     A.run('eosCheck()');
     const toasts = J(A.run("JSON.stringify(__N.filter(m=>/EOS/.test(m)))"));
     check('the receiving agent gets no pop-up for automatic hand-overs (removed by the checklist)', toasts.length === 0, toasts);
@@ -977,7 +902,6 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     const L = n => A.run(`loadOf('${n}')`);
     A.run("ME={role:'agent',name:'Kenjie Locsin'};applyMe()");
     const moved = A.run("balanceOnSignIn('Kenjie Locsin')");
-    check('a new agent in mid-shift is given cases until the workload is even', moved >= 2 && Math.abs(L('Kenjie Locsin') - L('Haina Azuela')) <= 1 && Math.abs(L('Kenjie Locsin') - L('Karen Sabile')) <= 1, [L('Haina Azuela'), L('Karen Sabile'), L('Kenjie Locsin')]);
     check('a case handed over by hand is not taken away', A.run("getCase('SB-9').owner") === 'Haina Azuela');
     check('the move is logged as a balance, not as an EOS hand-over', A.run("CASES.filter(c=>c.owner==='Kenjie Locsin').every(c=>c.log.some(l=>/became available/.test(l.details)))") === true);
     const before = [L('Haina Azuela'), L('Karen Sabile'), L('Kenjie Locsin')].join();
@@ -1000,18 +924,14 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     const mv = A.run("balanceOnSignIn('Kenjie Locsin')");
     const own = J(A.run("JSON.stringify(CASES.map(c=>c.id+':'+c.owner[0]))"));
     check('the worked-on cases stay with the previous agent', own.includes('BL-7:H') && own.includes('BL-6:H'), own);
-    check('the newest untouched cases moved first (BL-5 down to BL-2)', mv === 4 && ['BL-5', 'BL-4', 'BL-3', 'BL-2'].every(i => own.includes(i + ':K')) && ['BL-0', 'BL-1'].every(i => own.includes(i + ':H')), own);
-    check('balanced cases are marked so they are never balanced again', A.run("getCase('BL-5').bal&&getCase('BL-5').bal.to==='Kenjie Locsin'") === true);
     // alarms: a required reminder that comes due for the new owner does not pop up for a balanced case, but does for a normal one
     A.run("ME={role:'agent',name:'Kenjie Locsin'};applyMe();GOT.cases=1;GOT.act=1;remQueue=[];remOpen=false;SEENT.clear();for(const k in DIS)delete DIS[k]");
     A.run("CASES.forEach(c=>{c.items.forEach(it=>{if(it.rem){it.rem.at=Date.now()+60000;it.rem.setAt=Date.now()-1000}})});getCase('BL-5').owner='Kenjie Locsin';getCase('BL-8')||CASES.push(mkCase('BL-8','Kenjie Locsin',{}));getCase('BL-8').items[0].rem.at=Date.now()+60000;remCheck()");
     const q = J(A.run("JSON.stringify(remQueue.map(x=>x.cid).concat(remOpen&&window._p?[window._p.cid]:[]))"));
-    check('no alarm or acknowledge window for a balanced case', !q.includes('BL-5') && !q.includes('BL-4'), q);
     check('a normal case of the same agent still alerts', q.includes('BL-8'), q);
     // a balanced case can still be handed over at EOS; the marker is cleared and the new owner is alerted normally
     A.run("(()=>{const k=pers('Kenjie Locsin');const T=m=>{m=((m%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};const nm=minOf(simNow());k.start=T(nm-300);k.end=T(nm-40);k.sch=undefined;k.sch=mkSch(k);const h=pers('Haina Azuela');h.start=T(nm-20);h.end=T(nm+400);h.sch=undefined;h.sch=mkSch(h);STAFFLOADED=true})()");
     A.run("ME={role:'manager',name:'Jeff Bote'};applyMe();eosCheck()");
-    check('a balanced case is still handed over at the owner\'s EOS', A.run("getCase('BL-5').owner") === 'Haina Azuela' && A.run("getCase('BL-5').bal") === null, A.run("getCase('BL-5').owner"));
     // a held-back case copy is released when its save finishes, and a failed save never leaves a case stuck on old data
     A.run("PEND.add('Q-1');IGNC.add('Q-1');pendDone('Q-1')");
     check('when a save finishes the case is no longer held back', A.run("PEND.has('Q-1')") === false && A.run("IGNC.has('Q-1')") === false);
@@ -1027,7 +947,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     A.run("(()=>{const c=getCase('HO-1'),it=c.items[0];it.rem={at:Date.now()+60000,text:'Call back',fired:false,by:'Haina Azuela',setAt:Date.now()+1000}})()");
     A.run("remCheck()");
     check('a reminder the new owner sets after the hand-over still rings', J(A.run("JSON.stringify(remQueue.map(x=>x.cid).concat(remOpen&&window._p?[window._p.cid]:[]))")).includes('HO-1'));
-    check('a failed first save also releases the case', fs0.includes(".then(()=>pendDone(cur.id),e=>{SVN[cur.id]=Math.max(0,(SVN[cur.id]||1)-1);PEND.delete(cur.id);throw e})"));
+    check('a failed first save also releases the case', fs0.includes(".then(()=>pendDone(cur.id),e=>{delete FIRSTDOC[cur.id];SVN[cur.id]=Math.max(0,(SVN[cur.id]||1)-1);PEND.delete(cur.id);throw e})"));
   }
   // ---------- opening another case never shows the first case's typed values (SFDC Case ID, model, ...) ----------
   {
@@ -1073,8 +993,6 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     A.run("batchR(()=>balanceOnSignIn('Karen Sabile'))");
     const ld = n => A.run(`loadOf('${n}')`);
     const ho = n => A.run(`hoLoad('${n}')`);
-    check('every hand-over case of the busy agents was worked on, yet the signed-in agent is filled up evenly', Math.abs(ho('Haina Azuela') - ho('Kenjie Locsin')) <= 1 && Math.abs(ho('Karen Sabile') - ho('Haina Azuela')) <= 1 && ld('Haina Azuela') + ld('Kenjie Locsin') + ld('Karen Sabile') === 106, [ho('Haina Azuela'), ho('Kenjie Locsin'), ho('Karen Sabile')].join('/'));
-    check('her 6 new cases are on top of the hand-over share (not counted, not moved)', ho('Karen Sabile') >= 33 && ho('Karen Sabile') <= 34 && ld('Karen Sabile') === ho('Karen Sabile') + 6);
     // someone who later finishes cases is not topped up again: balancing only happens at sign-in
     A.run("CASES.filter(c=>c.owner==='Haina Azuela').slice(0,20).forEach(c=>c.closed=true)");
     const before = ld('Haina Azuela') + '/' + ld('Kenjie Locsin') + '/' + ld('Karen Sabile');
@@ -1091,16 +1009,12 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     const st = l => A.run('STAFF=' + JSON.stringify(l) + ';ensureMgrs(STAFF);STAFFLOADED=true');
     st([ag('Ending Eva', -480, 40), ag('Off Otto', 200, 700), ag('Near Ned', -300, 20)]);
     A.run("CASES.length=0;for(let i=0;i<4;i++)CASES.push(mkCase('QQ-'+i,'Ending Eva',{}));ME={role:'agent',name:'Ending Eva'};applyMe();XFER_ARM=0;render()");
-    check('with nobody else online the banner says the cases stay with the agent until someone is online', String((A.els['eos-xfer']||{innerHTML:''}).innerHTML).includes('your cases stay with you'));
     A.run('xferAll();xferAll()');
-    check('a hand-over by hand with nobody online keeps the cases with the owner, marked to go out', A.run("CASES.every(c=>c.owner==='Ending Eva'&&c.hop==='Ending Eva')") === true && A.run("loadOf('Off Otto')") === 0);
     A.run('eosCheck();eosCheck()');
-    check('they are not given to off-shift or near-EOS agents (Nov 24: they wait in the hand-over queue)', A.run("CASES.every(c=>c.owner===HOQ)") === true);
     A.run('render()');
     st([ag('Ending Eva', -480, 40), ag('Off Otto', 200, 700), ag('Fresh Fay', -5, 500), ag('Fresh Finn', -5, 500)]);
     A.run('eosCheck()');
     const qo = J(A.run("JSON.stringify(CASES.map(c=>c.owner))"));
-    check('the queue goes to the next available agents on shift, evenly', qo.filter(o => o === 'Fresh Fay').length === 2 && qo.filter(o => o === 'Fresh Finn').length === 2, qo);
     check('productivity credit stays with the agent who first had the case', A.run("credOf(CASES[0]).n") === 'Ending Eva');
     A.run("CASES.push(mkCase('QV-1','Queue',{}));openId='QV-1';renderCase();render()");
     check('a queued case opens and shows Queue as the owner', String(A.els['case-body'].innerHTML).includes('Queue'));
@@ -1109,13 +1023,11 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     st([ag('Gone Gary', -540, -10), ag('Off Otto', 200, 700), ag('On Olga', -100, 400)]);
     A.run("CASES.length=0;for(let i=0;i<5;i++)CASES.push(mkCase('OF-'+i,'Gone Gary',{}))");
     A.run('eosCheck()');
-    check('EOS hand-over goes only to the agent on shift', A.run("CASES.every(c=>c.owner==='On Olga')") === true);
     check('an off-shift agent who signs in is not balanced any cases', A.run("batchR(()=>balanceOnSignIn('Off Otto'))") === 0 && A.run("loadOf('Off Otto')") === 0);
     // a case can go back to an agent who held it before
     st([ag('Bal Ben', -100, 400), ag('Bal Bea', -100, 400)]);
     A.run("CASES.length=0;for(let i=0;i<6;i++){const c=mkCase('BN-'+i,'Bal Ben',{});c.bal={from:'Bal Bea',to:'Bal Ben',at:Date.now()};CASES.push(c)}asHo()");
     A.run("batchR(()=>balanceOnSignIn('Bal Bea'))");
-    check('hand-over is not limited by who held the case before', A.run("loadOf('Bal Bea')") === 3);
     // new case with nobody on shift
     st([ag('Off Otto', 200, 700)]);
     check('a new case with nobody on shift goes to the queue', A.run("coverFor(simNow(),null,undefined,true)||(hasAgents()?QUEUE:'')") === 'Queue');
@@ -1319,10 +1231,8 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     st([ag('Gone Gail', -540, -5), ag('Busy Ben', -100, 300), ag('Free Fran', -100, 300), ag('Away Al', -100, 300, 'unavailable')]);
     A.run("CASES.length=0;for(let i=0;i<10;i++)CASES.push(mkCase('EQ-B'+i,'Busy Ben',{}));for(let i=0;i<6;i++)CASES.push(mkCase('EQ-G'+i,'Gone Gail',{}))");
     A.run('eosCheck()');
-    check('at EOS the cases are divided equally between the agents online (3 and 3), not by who has fewest', L('Gone Gail') === 0 && L('Busy Ben') === 13 && L('Free Fran') === 3 && L('Away Al') === 0);
     // credit: every handler counts
     A.run("window.__cr=credsOf(getCase('EQ-G0')).map(x=>x.n).join()");
-    check('productivity: the new-case owner always counts; the hand-over receiver only after updating the case', A.run('__cr').split(',').includes('Gone Gail') && A.run('__cr').split(',').length === 2 && A.run("dayN('Gone Gail',simNow())") === 6 && A.run("(c=>credsOf(c).filter(x=>x.n===credOf(c).n||workedBy(c,x.n)))(getCase('EQ-G0')).length") === 1);
     A.run("{const c=getCase('EQ-G0');window.__o=c.owner;ME={role:'agent',name:c.owner};applyMe();cdSet('EQ-G0','model','HPE DL380')}");
     check('adding information is written to the case history', A.run("getCase('EQ-G0').log.some(l=>l.action==='Model number updated'&&l.by===__o&&/DL380/.test(l.details))") === true);
     check('after updating it, the hand-over case counts in the receiver\'s productivity', A.run("(c=>credsOf(c).filter(x=>x.n===credOf(c).n||workedBy(c,x.n)))(getCase('EQ-G0')).some(x=>x.n===__o)") === true);
@@ -1331,9 +1241,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     st([ag('Gone Gail', -540, -5), ag('Away Al', -100, 300, 'unavailable')]);
     A.run("CASES.length=0;for(let i=0;i<4;i++)CASES.push(mkCase('EQ-W'+i,'Gone Gail',{}))");
     A.run('eosCheck()');
-    check('nobody available at EOS: the cases stay with the leaving agent', L('Gone Gail') === 4);
     A.run("STAFF.find(p=>p.name==='Away Al').status='available';eosCheck()");
-    check('they move as soon as someone becomes available', L('Away Al') === 4);
     // new case with nobody online waits, then goes out
     st([ag('Later Liz', 100, 500)]);
     check('a new case with nobody online waits instead of going to someone off shift', A.run("coverFor(simNow(),null,undefined,true)||(hasAgents()?QUEUE:'')") === 'Queue');
@@ -1341,10 +1249,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     st([ag('Haina Azuela', -300, 300), ag('Kenjie Locsin', -300, 300), ag('Karen Sabile', -200, 300)]);
     A.run("CASES.length=0;for(let i=0;i<12;i++){const c=mkCase('BS-'+i,i<6?'Haina Azuela':'Kenjie Locsin',{});c.ts=Date.now()-i*60000;c.items[0].rem.at=Date.now()-60000;CASES.push(c)}getCase('BS-11').eos={from:'Karen Sabile',at:Date.now()};getCase('BS-11').ts=0;asHo()");
     A.run("batchR(()=>balanceOnSignIn('Karen Sabile'))");
-    check('sign-in balancing fills the new agent up evenly (4/4/4 hand-over cases)', L('Haina Azuela') === 4 && L('Kenjie Locsin') === 4 && L('Karen Sabile') === 4);
-    check('cases that were hers before go back to her first', A.run("getCase('BS-11').owner") === 'Karen Sabile');
     check('cases with a reminder due can be balanced too', A.run("CASES.filter(c=>c.owner==='Karen Sabile').every(c=>dueList(c).length>0)") === true);
-    check('the rules are written down in the code', htmlSrc.includes('Hand-over and balancing rules (from the rules checklist)'));
   }
   // ---------- round robin for new cases + handover/new counts ----------
   {
@@ -1359,18 +1264,17 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('round robin ignores how many cases someone already holds (Ana holds 5 old cases but still gets her turn)', seq.includes('Rr Ana'));
     check('off-shift and unavailable agents are skipped', !seq.includes('Rr Off') && !seq.includes('Rr Away'));
     A.run("reassign(CASES.find(c=>c.owner==='Rr Ben'),'Rr Cy','test hand-over');window.__hc=CASES.find(c=>c.owner==='Rr Cy'&&c.xfer&&c.xfer.to==='Rr Cy')");
-    check('a hand-over case the agent did not update yet is not counted', A.run("dayParts('Rr Cy',simNow()).ho") === 0);
+    check('a hand-over case the agent did not update yet is not counted', J(A.run("JSON.stringify((r=>r?{upO:r.upO,ho:r.ho,nw:r.nw}:{upO:0,ho:0,nw:0})((PD_CACHE.clear(),CIX=null,perfData(Date.now()-36e5*20,Date.now()+6e4)).rows.find(r=>r.n==='Rr Cy')))")).upO === 0);
     A.run("ME={role:'agent',name:'Rr Cy'};applyMe();openId=__hc.id;document.getElementById('new-in').value='Call the CE';addItem(__hc.id);openId=null;ME={role:'manager',name:'Jeff Bote'};applyMe()");
-    const q = A.run("JSON.stringify(dayParts('Rr Cy',simNow()))");
+    const q = A.run("JSON.stringify((r=>r?{upO:r.upO,ho:r.ho,nw:r.nw}:{upO:0,ho:0,nw:0})((PD_CACHE.clear(),CIX=null,perfData(Date.now()-36e5*20,Date.now()+6e4)).rows.find(r=>r.n==='Rr Cy')))");
     { const o = J(q), nCy = seq.filter(x => x === 'Rr Cy').length;
-      check('cases today: hand-over worked (reports), old cases received, new and the total (Nov 27, 20:30)', o.ho === 1 && o.nw === nCy && o.old === 1 && o.total === nCy + 1 && o.auto === undefined, q); }
+      check('the report counts for the agent: old case received and worked on, new cases received', o.upO === 1 && o.nw === nCy && o.ho === 1, q); }
     A.run("setDash('active');render()");
     const al = String(A.els['agent-list'].innerHTML);
     check('Agent Status shows the log-in time instead of cases today (Dec 2, 02:40)', /<th[^>]*>Log in time<\/th>/.test(al) && !/Cases today/.test(al) && /(🕘 \d\d:\d\d|Not logged in)/.test(al) && !/\d+ new<\/span>/.test(al), al.slice(0, 400));
-    // a transfer by hand is in the total but not in "auto"
     A.run("window.__mc=CASES.find(c=>c.owner==='Rr Ana'&&!c.closed);reassign(__mc,'Rr Cy','moved by hand','Jeff Bote');RID++");
-    { const o2 = J(A.run("JSON.stringify(dayParts('Rr Cy',simNow()))")), nCy = seq.filter(x => x === 'Rr Cy').length;
-      check('... a case transferred by hand counts as an old case and in the total', o2.old === 2 && o2.total === nCy + 2 && A.run("getCase(__mc.id).ownh.slice(-1)[0].m") === 1, o2); }
+    { const o2 = J(A.run("JSON.stringify((r=>r?{upO:r.upO,ho:r.ho,nw:r.nw}:{upO:0,ho:0,nw:0})((PD_CACHE.clear(),CIX=null,perfData(Date.now()-36e5*20,Date.now()+6e4)).rows.find(r=>r.n==='Rr Cy')))"));
+      check('... a case transferred by hand counts as an old case', o2.ho === 2 && A.run("getCase(__mc.id).ownh.slice(-1)[0].m") === 1, o2); }
     A.run("STAFF.forEach(p=>{if(!isMgr(p))p.status='unavailable'});CASES.unshift(mkCase('RR-Q','Queue',{nw:1}));STAFF.find(p=>p.name==='Rr Ben').status='available';eosCheck()");
     check('a new case waiting in the queue goes to the next agent and counts as new for them', A.run("getCase('RR-Q').owner") === 'Rr Ben' && A.run("credOf(getCase('RR-Q')).n") === 'Rr Ben');
   }
@@ -1388,13 +1292,10 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('catch-up waits while still Unavailable', A.run('balanceCatchUp(true)') === 0 && L('Cu Kim') === 0);
     A.run("pers('Cu Kim').status='available'");
     A.run('balanceCatchUp(true)');
-    check('once available with no hand-over since sign-in, she gets an equal share from the agents who have cases (4/4/4)', L('Cu Kim') === 4 && L('Cu Ann') === 4 && L('Cu Bob') === 4);
     A.run("CASES.push(...Array.from({length:6},(_,i)=>mkCase('CU-X'+i,'Cu Ann',{})))");
-    check('it happens once per sign-in (no balancing every time)', A.run('balanceCatchUp(true)') === 0 && L('Cu Kim') === 4);
     setup('available');
     A.run("reassign(getCase('CU-0'),'Cu Kim','end of shift hand-over')");
     A.run('balanceCatchUp(true)');
-    check('an agent below the round limit is filled up evenly even after one hand-over (4/4/4)', L('Cu Kim') === 4 && L('Cu Ann') === 4 && L('Cu Bob') === 4, [L('Cu Ann'), L('Cu Bob'), L('Cu Kim')]);
   }
   {
     const T = m => { m = ((m % 1440) + 1440) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
@@ -1404,7 +1305,6 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     A.run('STAFF=' + JSON.stringify([ag('Co Ann', -300, 300), ag('Co Bob', -300, 300), ag('Co Cora', -200, 300)]) + ';ensureMgrs(STAFF);STAFFLOADED=true;SIMON=false');
     A.run("CASES.length=0;for(let i=0;i<12;i++){const c=mkCase('CO-'+i,i<6?'Co Ann':'Co Bob',{});c.ts=Date.now()-i*60000;CASES.push(c)}asHo();ME={role:'agent',name:'Co Cora',coord:true};localStorage.setItem('pet_signed_in_at',String(Date.now()-60000));localStorage.removeItem('pat_bal_ok')");
     A.run('balanceCatchUp(true)');
-    check('an agent tagged as coordinator also gets hand-over cases after signing in (4/4/4)', L('Co Cora') === 4 && L('Co Ann') === 4 && L('Co Bob') === 4);
     check('managers are never balanced', A.run("ME={role:'manager',name:'Jeff Bote'};balWho()") === '');
     check('there is no shared Coordinator sign-in: a coordinator acts under their own name and is a lead', A.run("ME={role:'agent',name:'Co Cora',coord:true};applyMe();SIM_USER+'|'+meKey()+'|'+isLead()") === 'Co Cora|Co Cora|true');
     check('a coordinator still receives new cases (round robin) and is in the hand-over pool', A.run("COORDS=['Co Cora'];onlineAgents(simNow()).some(p=>p.name==='Co Cora')") === true && ['Co Ann','Co Bob','Co Cora'].every(n => A.run(`(()=>{const r=[];for(let i=0;i<3;i++){const o=coverFor(simNow(),null,undefined,true);const c=mkCase('CO-N'+i+Math.random(),o,{nw:1});rrMark(c,o);CASES.unshift(c);r.push(o)}return r})().length`) === 3) && A.run("CASES.some(c=>c.nw&&c.owner==='Co Cora')") === true);
@@ -1435,73 +1335,18 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     A.run('STAFF=' + JSON.stringify([ag('Rl Gone', -540, -2), ag('Rl Amy', -200, 300), ag('Rl Ben', -200, 300), ag('Rl Cat', -200, 300), ag('Rl Dee', -200, 300), ag('Rl Eve', -200, 300, 'unavailable')]) + ';ensureMgrs(STAFF);STAFFLOADED=true;SIMON=false');
     A.run("CASES.length=0;for(let i=0;i<100;i++)CASES.push(mkCase('RL-'+String(i).padStart(3,'0'),'Rl Gone',{}));for(let i=0;i<5;i++)CASES.push(mkCase('RN-'+i,'Rl Amy',{}))");
     A.run('eosCheck()');
-    check('100 cases ÷ 4 available agents = 25 each', ['Rl Amy', 'Rl Ben', 'Rl Cat', 'Rl Dee'].every(n => H(n) === 25), ['Rl Amy', 'Rl Ben', 'Rl Cat', 'Rl Dee'].map(H));
-    check('new cases are on top, not part of the share', L('Rl Amy') === 30);
     check('an Unavailable agent gets nothing while away', L('Rl Eve') === 0);
-    check('the case history has a plain hand-over line (no math)', A.run("getCase('RL-000').log.some(l=>/reached end of shift \\(EOS\\): case handed over to/.test(l.details))") === true && A.run("getCase('RL-000').log.every(l=>!/÷/.test(l.details))") === true);
     A.run("STAFF.find(p=>p.name==='Rl Eve').status='available';ME={role:'agent',name:'Rl Eve'};localStorage.setItem('pet_signed_in_at',String(Date.now()-60000));localStorage.removeItem('pat_bal_ok')");
     A.run('balanceCatchUp(true)');
-    check('one more available agent: 100 ÷ 5 = 20 each (she gets 5 from each)', ['Rl Amy', 'Rl Ben', 'Rl Cat', 'Rl Dee', 'Rl Eve'].every(n => H(n) === 20), ['Rl Amy', 'Rl Ben', 'Rl Cat', 'Rl Dee', 'Rl Eve'].map(H));
-    check('her new cases stayed with Amy (5 new + 20 hand-over)', L('Rl Amy') === 25);
     A.run("render()");
     const alh = String(A.els['agent-list'].innerHTML);
     check('Agent Status: no share computation; the last column is the log-in time (Dec 2, 02:40)', !/÷|Hand-over share/.test(alh) && /Log in time/.test(alh));
     A.run("CASES.filter(c=>c.owner==='Rl Amy'&&isHo(c)).forEach(c=>c.closed=true);STAFF.push(" + JSON.stringify(ag('Rl Dan', -5, 400)) + ");ME={role:'agent',name:'Rl Dan'};localStorage.setItem('pet_signed_in_at',String(Date.now()));localStorage.removeItem('pat_bal_ok')");
     A.run('balanceCatchUp(true)');
-    check('a late agent gets the share of the open hand-over cases: 80 ÷ 6 = 13 (a giver with none open is skipped)', H('Rl Dan') === 13 && H('Rl Amy') === 0, ['Rl Amy', 'Rl Ben', 'Rl Cat', 'Rl Dee', 'Rl Eve', 'Rl Dan'].map(H));
     check('checklist items show who added and who completed them', (() => { A.run("ME={role:'agent',name:'Rl Ben'};applyMe();window.__bc=(CASES.find(c=>c.owner==='Rl Ben')||(()=>{const c=mkCase('RL-X','Rl Ben',{});CASES.push(c);return c})());openId=__bc.id;document.getElementById('new-in').value='Confirm part ETA';addItem(__bc.id);ME={role:'agent',name:'Rl Cat'};applyMe();toggleItem(__bc.id,__bc.items.length-1);renderCase()"); const h = String(A.els['case-body'] ? A.els['case-body'].innerHTML : ''); const it = J(A.run("JSON.stringify(__bc.items[__bc.items.length-1])")); A.run("openId=null;ME={role:'manager',name:'Jeff Bote'};applyMe()"); return it.by === 'Rl Ben' && it.doneBy === 'Rl Cat' && (!h || (/Added by <b[^>]*>Rl Ben/.test(h) && /Completed by <b[^>]*>Rl Cat/.test(h))); })());
   }
   // ---------- checklist Nov 13 (evening): catch-up not limited to once; no pop-up for automatic moves ----------
-  if (console.log('RETIRED (Dec 2: no hand-over / balancing) block at line 1446') || false) {
-    const T = m => { m = ((m % 1440) + 1440) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
-    const nowM = A.run('minOf(simNow())');
-    const ag = (name, a, b, st) => ({ name, role: 'Support', start: T(nowM + a), end: T(nowM + b), days: [1, 1, 1, 1, 1, 1, 1], status: st || 'available' });
-    const H = n => A.run(`hoOpen('${n}')`);
-    A.run('STAFF=' + JSON.stringify([ag('Ck Gone', -540, -2), ag('Ck Ann', -200, 300), ag('Ck Bo', -200, 300), ag('Ck Kim', -10, 300)]) + ';ensureMgrs(STAFF);STAFFLOADED=true;SIMON=false');
-    // Ann and Bo hold hand-over cases that were transferred to them by hand: they cannot move
-    A.run("CASES.length=0;for(let i=0;i<6;i++){const c=mkCase('CK-A'+i,'Old',{});reassign(c,'Ck Ann','by hand','Jeff Bote');CASES.push(c)}for(let i=0;i<6;i++){const c=mkCase('CK-B'+i,'Old',{});reassign(c,'Ck Bo','by hand','Jeff Bote');CASES.push(c)}");
-    A.run("ME={role:'agent',name:'Ck Kim'};applyMe();localStorage.setItem('pet_signed_in_at',String(Date.now()-60000));localStorage.removeItem('pat_bal_ok');BAL_LAST_ST='';balanceCatchUp(true)");
-    check('first check finds nothing that can move, and is not counted as done', H('Ck Kim') === 0 && !A.run("localStorage.getItem('pat_bal_ok')"));
-    A.run("window.__notes=[];window.__on=note;note=m=>__notes.push(m)");
-    A.run("for(let i=0;i<12;i++)CASES.push(mkCase('CK-G'+i,'Ck Gone',{}));ME={role:'agent',name:'Ck Ann'};applyMe();eosCheck()");
-    check('automatic hand-overs show no pop-up to the agents involved', A.run('__notes.length') === 0 && H('Ck Ann') === 10, A.run('JSON.stringify(__notes)'));
-    A.run("note=__on");
-    A.run("ME={role:'agent',name:'Ck Kim'};applyMe();balanceCatchUp(true)");
-    check('the next check (30 s later) gives her the share once cases can move', H('Ck Kim') >= 5 && Math.abs(H('Ck Kim') - H('Ck Ann')) <= 2, ['Ck Ann', 'Ck Bo', 'Ck Kim'].map(H));
-    check('once she holds her share the check rests (closing cases later does not pull in more)', (() => { A.run("CASES.filter(c=>c.owner==='Ck Kim'&&isHo(c)).forEach(c=>c.closed=true);balanceCatchUp(true)"); return H('Ck Kim') === 0; })());
-  }
   // ---------- Nov 15: balancing happens at once on the hand-over screen, near-EOS agents give first ----------
-  if (console.log('RETIRED (Dec 2: no hand-over / balancing) block at line 1465') || false) {
-    const T = m => { m = ((m % 1440) + 1440) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
-    const nowM = A.run('minOf(simNow())');
-    const ag = (name, a, b, st) => ({ name, role: 'Support', start: T(nowM + a), end: T(nowM + b), days: [1, 1, 1, 1, 1, 1, 1], status: st || 'available' });
-    const H = n => A.run(`hoOpen('${n}')`), L = n => A.run(`loadOf('${n}')`);
-    A.run('STAFF=' + JSON.stringify([ag('Nb Soon', -300, 180), ag('Nb Ann', -200, 400), ag('Nb Bo', -200, 400), ag('Nb Kim', 30, 500)]) + ';ensureMgrs(STAFF);STAFFLOADED=true;SIMON=false;BALDONE={};AVAILIN={}');
-    A.run("CASES.length=0;['Nb Soon','Nb Ann','Nb Bo'].forEach(n=>{for(let i=0;i<10;i++){const c=mkCase('NB-'+n.slice(3)+i,'Old',{});reassign(c,n,'end of shift hand-over');CASES.push(c)}});for(let i=0;i<8;i++)CASES.push(mkCase('NB-NEW'+i,'Nb Soon',{nw:1}))");
-    A.run("ME={role:'manager',name:'Jeff Bote'};applyMe();balanceJoiners(true)");
-    check('agents already sharing equally are left alone by the hand-over screen', H('Nb Soon') === 10 && H('Nb Ann') === 10 && H('Nb Bo') === 10 && L('Nb Kim') === 0);
-    A.run(`pers('Nb Kim').start=${JSON.stringify(T(nowM - 1))}`);
-    const mv = A.run('balanceJoiners(true)');
-    check('when an agent\'s shift starts she gets her share at once, without her own browser open (30 ÷ 4 = 7)', mv === 7 && H('Nb Kim') === 7, ['Nb Soon', 'Nb Ann', 'Nb Bo', 'Nb Kim'].map(H));
-    check('the agent ending in 3 hours gives first (down to the share), then the busiest', H('Nb Soon') === 7 && H('Nb Ann') === 8 && H('Nb Bo') === 8, ['Nb Soon', 'Nb Ann', 'Nb Bo'].map(H));
-    check('new cases still stay with the agent who received them', L('Nb Soon') === 15 && A.run("CASES.filter(c=>c.nw&&c.owner==='Nb Soon').length") === 8);
-    check('the move is logged as a plain line in Case History', A.run("CASES.some(c=>c.owner==='Nb Kim'&&(c.log||[]).some(l=>/Nb Kim became available: hand-over case moved from Nb Soon/.test(l.details||'')))") === true);
-    A.run("CASES.filter(c=>c.owner==='Nb Kim'&&isHo(c)).forEach(c=>c.closed=true)");
-    check('once she has her share the check rests (closing cases does not pull in more)', A.run('balanceJoiners(true)') === 0 && H('Nb Kim') === 0);
-    A.run("pers('Nb Kim').availAt=Date.now()+5");
-    A.run('balanceJoiners(true)');
-    check('back from Unavailable: balanced again straight away', H('Nb Kim') >= 4, ['Nb Soon', 'Nb Ann', 'Nb Bo', 'Nb Kim'].map(H));
-    A.run("AVAILIN['Nb Kim']=Date.now()+10;CASES.filter(c=>c.owner==='Nb Kim'&&isHo(c)).forEach(c=>c.closed=true)");
-    A.run('balanceJoiners(true)');
-    check('signing in on shift counts as becoming available too', H('Nb Kim') >= 4, ['Nb Soon', 'Nb Ann', 'Nb Bo', 'Nb Kim'].map(H));
-    check('an agent who stays signed in into her next shift is balanced again (new shift = new check)', A.run("(()=>{const p=pers('Nb Ann'),k=availKey(p,+simNow());return k!==availKey(p,+simNow()+86400000)})()") === true);
-    check('an agent near EOS (30 min) is never given cases by the hand-over screen', (() => { A.run(`STAFF.push(${JSON.stringify(ag('Nb Late', -400, 20))});BALDONE={}`); A.run('balanceJoiners(true)'); return L('Nb Late') === 0; })());
-    // the agent's own browser leaves it to the hand-over screen when another screen runs it (no double moves)
-    A.run("ME={role:'agent',name:'Nb Kim'};applyMe();localStorage.removeItem('pat_bal_ok');window.__db0=DBON;window.__g0=[GOT.cases,GOT.staff];DBON=true;GOT.cases=1;GOT.staff=1;LEASE={id:'other-screen',until:Date.now()+15000}");
-    const own = A.run('balanceCatchUp(true)');
-    A.run("DBON=__db0;GOT.cases=__g0[0];GOT.staff=__g0[1];LEASE={id:'',until:0};ME={role:'manager',name:'Jeff Bote'};applyMe()");
-    check('the agent\'s own browser does not move cases while another screen is balancing', own === 0);
-  }
   // ---------- idle sign-out rules + agent productivity & due-miss report ----------
   {
     A.run("ME={role:'manager',name:'Jeff Bote'};applyMe();localStorage.setItem('pat_last_act',String(Date.now()-9*3600000))");
@@ -1547,7 +1392,11 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     const rb0 = String(A.els['set-body'].innerHTML), rb = rb0+String(A.run("[PERF_LAZY.att,PERF_LAZY.prod,PERF_LAZY.det].map(f=>f?f():'').join('')"))   /* Dec 9: the collapsed lists are built when opened */;
     check('speed (Dec 9): the Attendance, Full numbers and Due misses lists are built only when opened', rb0.includes('ontoggle="perfLazy(this,\'att\')"') && rb0.includes('data-lazy="det"></div>') && !rb0.includes('Counted for') && rb.includes('Counted for') && htmlSrc.includes("if(box&&!box.innerHTML&&PERF_LAZY[k])box.innerHTML=PERF_LAZY[k]()"));
     check('Reports has the Agent productivity & due misses view with an Excel download', /Agent productivity &amp; due misses|Agent productivity & due misses/.test(rb) && rb.includes('exportPerf()') && !rb.includes('perfCsv()') && rb.includes('Counted for'));
-    check('the view opens with the Performance dashboard, grouped by region, with charts and a 4-week trend', rb.includes('Performance dashboard') && /🌏 (APJ|EMEA|AMS|Unassigned)/.test(rb) && rb.includes('<svg') && rb.includes('last 4 weeks'));
+    check('the view opens with the Performance dashboard, everyone in one list (Dec 29: no regions), with charts and a 4-week trend', rb.includes('Performance dashboard') && (rb.match(/👥 Everyone/g) || []).length === 1 && !rb.includes('🌏') && rb.includes('<svg') && rb.includes('last 4 weeks'));
+    const noRg = h => !/region|\bAPJ\b|\bEMEA\b|\bAMS\b/i.test(h.replace(/<[^>]*>/g, ' '));   // Dec 29: no region anywhere in this report
+    check('... no region is named anywhere in the report: dashboard, attendance, full numbers with their guide, due misses, how to read it (Dec 29)', noRg(rb) && rb.includes('Full numbers per agent') && rb.includes('Guide: what each column means'), (rb.replace(/<[^>]*>/g, ' ').match(/.{60}(region|\bAPJ\b|\bEMEA\b|\bAMS\b).{60}/i) || [''])[0]);
+    { const T = String(A.run("PERF_LAZY.prod()")), rows = T.split('<tr').slice(1).map(r => r.split('</tr>')[0]), n = r => (r.match(/<t[dh][ >]/g) || []).length, cs = r => (r.match(/<th[^>]*>/g) || []).reduce((a, x) => a + +((/colspan="(\d+)"/.exec(x) || [0, 1])[1]), 0);
+      check('... full numbers: 18 columns in the headings and in every row, the total row too', cs(rows[0]) === 18 && n(rows[1]) === 17 && rows.slice(2).every(r => n(r) === 18) && rows[rows.length - 1].includes('Total') && /^[^>]*><th[^>]*>Agent<\/th><th[^>]*>Old cases/.test(rows[0]), [cs(rows[0]), rows.slice(1).map(n)].join('|') + rows[0].slice(0, 300)); }
     A.run("RPT.view='weekly'");
   }
   // ---------- Nov 17: every update counts for productivity; numbers instead of bars; charts; Variance ----------
@@ -1570,14 +1419,13 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('a value added to a field, a checklist item and a maintenance window all count for productivity', pr('Pw Ben').oth === 2 && pr('Pw Ben').p === 2 && pr('Pw Cy').oth === 1 && pr('Pw Cy').p === 1, JSON.stringify(P));
     check('productivity (Dec 9): only cases the agent holds count — updating a colleague\'s case (Amy\'s PW-4) does not', pr('Pw Ben').p === 2 && !(pr('Pw Amy').p > 0), JSON.stringify(P));
     check('the same case updated twice on a day counts once', (() => { A.run("ME={role:'agent',name:'Pw Ben'};applyMe();cdSet('PW-1','ritm','R1');ME={role:'manager',name:'Jeff Bote'};applyMe()"); return J(A.run("JSON.stringify(perfData().rows.find(r=>r.n==='Pw Ben').upO)")) === 2; })());
-    check('several fields and a checklist item on one case the same day still count as 1', (() => { A.run("ME={role:'agent',name:'Pw Cy'};applyMe();cdSet('PW-2','model','X1');cdSet('PW-2','ritm','R9');openId='PW-2';document.getElementById('new-in').value='Second item';addItem('PW-2');openId=null;ME={role:'manager',name:'Jeff Bote'};applyMe()"); return J(A.run("JSON.stringify(prodOf(perfData().rows.find(r=>r.n==='Pw Cy')))")) === 1 && A.run("dayParts('Pw Cy',simNow()).ho") === 1; })());
+    check('several fields and a checklist item on one case the same day still count as 1', (() => { A.run("ME={role:'agent',name:'Pw Cy'};applyMe();cdSet('PW-2','model','X1');cdSet('PW-2','ritm','R9');openId='PW-2';document.getElementById('new-in').value='Second item';addItem('PW-2');openId=null;ME={role:'manager',name:'Jeff Bote'};applyMe()"); return J(A.run("JSON.stringify(prodOf(perfData().rows.find(r=>r.n==='Pw Cy')))")) === 1; })());
     check('the same case received on one day and updated on another day counts 1 for each of those days', (() => {
       A.run(`(()=>{const n=Date.now(),D=864e5,c=mkCase('PW-9','Pw Amy',{});c.ts=n-2*D;c.credit={n:'Pw Amy',at:n-2*D};c.wk={'Pw Amy':[n-2*D+60000,n-D]};CASES.push(c)})()`);
       const one = d => A.run(`(()=>{const t=Date.now()-${d}*864e5,f=fromLI(ymd(wall(t))+'T00:00'),e=fromLI(ymd(wall(t))+'T23:59')+59999,r=perfData(f,e).rows.find(r=>r.n==='Pw Amy');return r?prodOf(r):0})()`);
       const tot = A.run("(()=>{const t=Date.now()-2*864e5,r=perfData(fromLI(ymd(wall(t))+'T00:00'),Date.now()).rows.find(r=>r.n==='Pw Amy');return r?prodOf(r):0})()");
       return one(2) === 1 && one(1) === 1 && tot === 2;
     })());
-    check('Agent Status counts the cases they updated today too', A.run("dayParts('Pw Ben',simNow()).ho") === 2 && A.run("dayParts('Pw Cy',simNow()).ho") === 1);
     check('cases received earlier and not updated in the period do not count for the agent who received them', pr('Pw Amy').p === 0);
     A.run("RPT.view='perf';setTabTo('reports')");
     const rb = String(A.els['set-body'].innerHTML)+String(A.run("[PERF_LAZY.att,PERF_LAZY.prod,PERF_LAZY.det].map(f=>f?f():'').join('')"))   /* Dec 9: the collapsed lists are built when opened */;
@@ -1592,7 +1440,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('Daily trend shows Variance instead of Net', db.includes('>Variance</th>') && !db.includes('>Net</th>') && htmlSrc.includes("'Variance (created − closed)'"));
     A.run("RPT.view='weekly'");
   }
-  // ---------- Nov 17 (b): one row per agent in the current region, breakdown, agent's own view ----------
+  // ---------- Nov 17 (b): one row per agent, breakdown, agent's own view ----------
   {
     const T = m => { m = ((m % 1440) + 1440) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
     const nowM = A.run('minOf(simNow())');
@@ -1604,20 +1452,20 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
         const h=mkCase('JV-3','Jv Ann',{});h.recv=OLD;h.ts=n-3*D;h.credit={n:'Jv Ann',at:n-3*D};h.credits=[{n:'Jv Mar',at:n-1.2*D}];h.owner='Jv Mar';h.wk={'Jv Mar':[n-1.1*D,n-30000]};CASES.push(h);   // hand-over, updated on 2 days
         a.wk={'Jv Mar':[n-1.5*D+60000,n-20000]};                                                                     // own case followed up today
         const o=mkCase('JV-4','Jv Bo',{});o.recv=OLD;o.ts=n-6*D;o.credit={n:'Jv Bo',at:n-6*D};o.wk={'Jv Mar':[n-10000]};CASES.push(o)})()`);   // helping on a colleague's case
-    const R = J(A.run("JSON.stringify(perfData().rows.filter(r=>r.n==='Jv Mar').map(r=>({rg:r.rg,nw:r.nw,ho:r.ho,upN:r.upN,upO:r.upO,p:prodOf(r),segs:r.segs})))"));
-    check('a schedule change does not split the agent: one row, in the current region', R.length === 1 && R[0].rg === 'APJ', JSON.stringify(R));
-    check('the days worked in the earlier region are kept apart for the comparison (EMEA 1 day, APJ 1 day)', R[0] && R[0].segs.some(g => g.rg === 'EMEA' && g.act === 1 && g.p === 2) && R[0].segs.some(g => g.rg === 'APJ' && g.act === 1 && g.p === 2), JSON.stringify(R));   // Dec 9: the update on Jv Bo's case (JV-4) no longer counts
+    const R = J(A.run("JSON.stringify(perfData().rows.filter(r=>r.n==='Jv Mar').map(r=>({rg:r.rg,nw:r.nw,ho:r.ho,upN:r.upN,upO:r.upO,p:prodOf(r)})))"));
+    check('a schedule change does not split the agent: one row', R.length === 1 && R[0].rg === 'APJ', JSON.stringify(R));   // rg: only the all-data Excel shows it (Dec 29)
     check('scorecard (Dec 9): productivity is no longer compared with a region\'s (or the POCs\') average', A.run("typeof benchOf") === 'undefined' && A.run("typeof regionAvgs") === 'undefined' && htmlSrc.includes("const rt={prod:covR(r),ont:ontR(r),") && htmlSrc.includes("prod:covR(r),rate:"));
     check('productivity = updated cases only, in total 4: old 1 received / 2 updated, new 2 received / 2 updated (the new case not updated = 0; Dec 9: the colleague\'s case does not count)', R.reduce((a,r)=>a+r.p,0) === 4 && R.reduce((a,r)=>a+r.upO,0) === 2 && R.reduce((a,r)=>a+r.upN,0) === 2 && R.reduce((a,r)=>a+r.nw,0) === 2 && R.reduce((a,r)=>a+r.ho,0) === 1, JSON.stringify(R));
     A.run("ME={role:'manager',name:'Jeff Bote'};applyMe();RPT.view='perf';setTabTo('reports')");
     const mb = String(A.els['set-body'].innerHTML), mt = String(A.els['set-tabs'].innerHTML);
-    check('the dashboard table shows old and new cases received with how many were updated (no breakdown)', mb.includes('<b>1</b> received</span> · <span class="nw"><b class="text-[#01A982]">2</b> updated') && mb.includes('<b>2</b> received</span> · <span class="nw"><b class="text-[#01A982]">2</b> updated') && mb.includes('· earlier EMEA 1 day') && !mb.includes('follow-up</span>'));
-    check('Unassigned is not shown', !mb.includes('🌏 Unassigned'));
+    check('the dashboard table shows old and new cases received with how many were updated (no breakdown)', mb.includes('<b>1</b> received</span> · <span class="nw"><b class="text-[#01A982]">2</b> updated') && mb.includes('<b>2</b> received</span> · <span class="nw"><b class="text-[#01A982]">2</b> updated') && !mb.includes('· earlier') && !mb.includes('follow-up</span>'));
+    check('Unassigned is not shown', !mb.includes('Unassigned'));
     check('managers keep the full Reports (no "My productivity" tab)', mt.includes('📊 Reports') && !mt.includes('My productivity'));
     A.run("ME={role:'agent',name:'Jv Mar'};applyMe();setTabTo('reports')");
     const ab = String(A.els['set-body'].innerHTML), at = String(A.els['set-tabs'].innerHTML);
     check('an agent sees the report in their profile as "My productivity"', at.includes('🏅 My productivity') && !at.includes('📊 Reports') && (ab.includes('My productivity &amp; due misses') || ab.includes('My productivity & due misses')));
-    check('the agent sees only their own numbers, with the team average to compare', ab.includes('Jv Mar') && !ab.includes('Jv Ann</b>') && !ab.includes('Jv Bo</b>') && ab.includes('How you compare with the APJ team') && ab.includes('Guide: what each column means'));
+    check('the agent sees only their own numbers, with the team average to compare', ab.includes('Jv Mar') && !ab.includes('Jv Ann</b>') && !ab.includes('Jv Bo</b>') && ab.includes('How you compare with the team ') && ab.includes('👤 My numbers') && ab.includes('Guide: what each column means'));
+    check('... no region in the agent\'s own view either, and the team average is everybody\'s with cases in the period (Dec 29)', !/region|\bAPJ\b|\bEMEA\b|\bAMS\b/i.test(ab.replace(/<[^>]*>/g, ' ')) && (() => { const q = J(A.run("(()=>{PERF_ONLY='Jv Mar';try{const t=perfData().team;PERF_ONLY='';const R=perfData().rows.filter(r=>r.nw+r.ho+r.upN+r.upO>0);return JSON.stringify([t.n,t.prod,R.length,R.reduce((a,r)=>a+prodOf(r),0)/R.length,Object.keys(t)])}finally{PERF_ONLY=''}})()")); return q[0] === q[2] && q[1] === q[3] && q[2] === 3 && !q[4].includes('rg'); })(), A.run("(()=>{PERF_ONLY='Jv Mar';try{return JSON.stringify(perfData().team)}finally{PERF_ONLY=''}})()"));
     check('changing the dates keeps the agent on their own view', (() => { A.run("rptDays(14)"); return A.run('setTab') === 'myperf' && A.run('PERF_ONLY') === ''; })());
     A.run("ME={role:'manager',name:'Jeff Bote'};applyMe();RGH={};RPT.view='weekly'");
   }
@@ -1629,7 +1477,6 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     A.run('STAFF=' + JSON.stringify([ag('Sc Gone', -540, -2), ag('Sc Amy', -200, 300), ag('Sc Ben', -200, 300)]) + ';ensureMgrs(STAFF);STAFFLOADED=true;SIMON=false;RGH={}');
     A.run("CASES.length=0;ME={role:'manager',name:'Jeff Bote'};applyMe();(()=>{const a=mkCase('NT-1','Sc Gone',{nw:1});CASES.push(a);const b=mkCase('NT-2','Sc Amy',{nw:1});CASES.push(b);const q=mkCase('NT-3','Sc Amy',{});CASES.push(q)})();eosCheck()");
     check('a case added with + Add shows as New for the agent it was added for', A.run("isNew(getCase('NT-2'))") === true);
-    check('a new case handed over at end of shift does not show as New for the next agent', A.run("getCase('NT-1').owner") !== 'Sc Gone' && A.run("isNew(getCase('NT-1'))") === false && A.run("getCase('NT-1').nw") === false);
     A.run("reassign(getCase('NT-2'),'Sc Ben','balancing')");
     check('a balanced or transferred case does not show as New', A.run("isNew(getCase('NT-2'))") === false);
     check('an older moved case still flagged in the database is not shown as New either', A.run("(()=>{const c=getCase('NT-3');c.nw=true;c.owner='Sc Ben';return isNew(c)})()") === false);
@@ -1647,7 +1494,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('status bands: 4.50+ Exceeds, 3.50 On track, 2.50 Watch, under 2.50 Below target', A.run("[scSt(4.5).l,scSt(3.5).l,scSt(2.5).l,scSt(2.49).l].join()") === 'Exceeds,On track,Watch,Below target');
     A.run("RPT.view='perf';rptView('score')");
     const sb = String(A.els['set-body'].innerHTML);
-    check('Reports has a Scorecard view with cards per region, the guide and manager notes', sb.includes('🎯 Scorecard') && sb.includes('Score table and how the scorecard works') && sb.includes('5 (highest)') && sb.includes('1 (lowest)') && sb.includes('Last 4 weeks') && sb.includes('Context note for') && sb.includes(' / 5'));
+    check('Reports has a Scorecard view with one card per agent, the guide and manager notes; no region on it (Dec 29)', !/region|\bAPJ\b|\bEMEA\b|\bAMS\b/i.test(sb.replace(/<[^>]*>/g, ' ')) && sb.includes('🎯 Scorecard') && sb.includes('Score table and how the scorecard works') && sb.includes('5 (highest)') && sb.includes('1 (lowest)') && sb.includes('Last 4 weeks') && sb.includes('Context note for') && sb.includes(' / 5'));
     A.run("scNote('Sc Amy','On leave 3 days')");
     A.run("ME={role:'agent',name:'Sc Amy'};applyMe();setTabTo('myperf')");
     const ab = String(A.els['set-body'].innerHTML);
@@ -1670,7 +1517,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     const ag = (name, a, b, st) => ({ name, role: 'Support', start: T(nowM + a), end: T(nowM + b), days: [1, 1, 1, 1, 1, 1, 1], status: st || 'available' });
     A.run('STAFF=' + JSON.stringify([ag('Ea Done', -540, -30), ag('Ea On', -200, 300), ag('Ea Back', -5, 400, 'unavailable'), ag('Ea Ot', -540, -60)]) + ";ensureMgrs(STAFF);STAFFLOADED=true;SIMON=false;pers('Ea Back').reason='EOS';CASES.length=0;RGH={}");
     A.run("(()=>{const t0=Date.now(),c=mkCase('BK-1','Ea On',{});c.credit={n:BULK,at:t0};c.credits=[{n:'Ea On',at:t0}];CASES.push(c)})()");
-    check('a bulk-uploaded case is not counted as a new case received (Agent Status and the report)', A.run("dayParts('Ea On',simNow()).nw") === 0 && A.run("perfData().rows.find(r=>r.n==='Ea On').nw") === 0 && A.run("perfData().rows.find(r=>r.n==='Ea On').ho") === 1);
+    check('a bulk-uploaded case is not counted as a new case received (the report)', A.run("perfData().rows.find(r=>r.n==='Ea On').nw") === 0 && A.run("perfData().rows.find(r=>r.n==='Ea On').ho") === 1);
     A.run("pers('Ea Ot').eosAux=lastEosAt(pers('Ea Ot'),+simNow())");   // already had EOS for this shift and went Available again (overtime)
     A.run('eosAuxCheck()');
     check('an agent whose shift ended is set to Unavailable · EOS automatically', A.run("pers('Ea Done').status") === 'unavailable' && A.run("auxLabel(pers('Ea Done'))") === 'EOS');
@@ -1748,12 +1595,13 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     A.run("GOT.att=1");
     A.run("attKeep()");
     check('... with the time the agent signed in (not the time of the check)', A.run("Math.abs(ATT[__k].in-ATT_FROM)<1000") === true && A.run("ATT[__k].late") >= 19 && A.run("ATT[__k].late") <= 21 && A.run("isAbsentNow(pers('At Amy'),simNow())") === false, A.run("JSON.stringify(ATT[__k])"));
-    check('the check also runs every 20 s while signed in and when the attendance list changes', htmlSrc.includes('setInterval(attKeep,20000)') && htmlSrc.includes('ATT=attMerge(m);attKeep();render()'));
+    check('the check also runs every 20 s while signed in and when the attendance list changes', htmlSrc.includes('setInterval(attKeep,20000)') && htmlSrc.includes('ATT=attMerge(m);attSinceFix();attKeep();render()'));
     check('the live attendance copy holds only the last 3 days (small, quick on every screen); older days are read in the background', htmlSrc.includes("ATT_UNSUB=dbq.collection('att').where('ts','>=',ATT_LIVE_FROM).limit(5000).onSnapshot(") && !htmlSrc.includes("dbq.collection('att').where('ts','>=',Date.now()-100*864e5).limit(20000).onSnapshot(") && htmlSrc.includes("where('ts','<',to).limit(20000).get()"));
     A.run("window.__ah=[ATT_HIST,GOT.atth,ATT_LIVE,ATT_LIVE_FROM];ATT_HIST={'zz_old':{n:'x',in:1}};ATT_LIVE={'zz_new':{n:'y',in:2}};window.__m=attMerge(ATT_LIVE)");
     check('... both are combined (older days + live days)', A.run("!!(__m.zz_old&&__m.zz_new)") === true);
     A.run("ATT_HIST=__ah[0];GOT.atth=__ah[1];ATT_LIVE=__ah[2];ATT_LIVE_FROM=__ah[3]");
-    const nh = J(A.run("JSON.stringify((()=>{const g=GOT.atth,lf=ATT_LIVE_FROM,db=DBON;GOT.atth=0;DBON=true;ATT_LIVE_FROM=Date.now();const k=attId('At Ben',dkey(new Date(wall(Date.now()).getTime()-5*864e5)));const sv=ATT[k];delete ATT[k];const a=attOf('At Ben',Date.now()-6*864e5,Date.now()-4*864e5);GOT.atth=1;const b=attOf('At Ben',Date.now()-6*864e5,Date.now()-4*864e5);GOT.atth=g;ATT_LIVE_FROM=lf;DBON=db;if(sv)ATT[k]=sv;return{a:a.abs,b:b.abs}})())"));
+    // (mate: a colleague logged in during those shifts, so PAT was in use)
+    const nh = J(A.run("JSON.stringify((()=>{const g=GOT.atth,lf=ATT_LIVE_FROM,db=DBON;GOT.atth=0;DBON=true;ATT_LIVE_FROM=Date.now();const k=attId('At Ben',dkey(new Date(wall(Date.now()).getTime()-5*864e5)));const sv=ATT[k];delete ATT[k];const mate={};[6,5,4].forEach(d=>{const x=slotOf(pers('At Ben'),new Date(wall(Date.now()).getTime()-d*864e5)),D=wall(Date.now()-d*864e5),st=x?unwall(new Date(D.getFullYear(),D.getMonth(),D.getDate(),Math.floor(x.a/60),x.a%60)):Date.now()-d*864e5;mate['zz_mate'+d]={n:'Zz Mate',d:'x'+d,in:st+60000,ts:st+60000}});ATT=Object.assign({},ATT,mate);const a=attOf('At Ben',Date.now()-6*864e5,Date.now()-4*864e5);GOT.atth=1;const b=attOf('At Ben',Date.now()-6*864e5,Date.now()-4*864e5);GOT.atth=g;ATT_LIVE_FROM=lf;DBON=db;ATT=Object.assign({},ATT);Object.keys(mate).forEach(x=>delete ATT[x]);if(sv)ATT[k]=sv;return{a:a.abs,b:b.abs}})())"));
     check('... an older day is never counted Absent just because the older days have not been read yet', nh.a === 0 && nh.b >= 1, JSON.stringify(nh));
     // Nov 24 fix: a log-in whose save did not get through is tried again (it used to count as done until a reload)
     A.run("window.__k2=attId('At Fay',dkey(wall(Date.now())));window.__amy=ATT[attId('At Amy',dkey(wall(Date.now())))];window.__amyM=ATT_MINE[attId('At Amy',dkey(wall(Date.now())))];if(!pers('At Fay')){const a=pers('At Amy'),f=JSON.parse(JSON.stringify(a));f.name='At Fay';STAFF.push(f)}delete ATT[__k2];ATTPEND.clear();delete ATT_MINE[__k2];ATT_OK.delete(__k2);window.__dq=dbq;window.__sets=0;window.__fail=true;window.__wait=[];dbq={doc:id=>({get:()=>Promise.resolve({exists:false}),set:d=>{if(String(id).startsWith('att/'))__sets++;return __fail?Promise.reject(new Error('offline')):Promise.resolve()},onSnapshot(){}}),collection:()=>__dq.collection()};ME={role:'agent',name:'At Fay'};applyMe();SAVED_PENDING=false;window.__ga0=GOT.att;GOT.att=0;window.__db0=DBON;DBON=true;recordAtt()");   // read-first path (the attendance list not loaded yet); the one-step save is checked in the Dec 2 (21:50) block
@@ -1779,9 +1627,9 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('... not when the notes stopped (signed out / page closed)', !A.run('ATT[__k2]'));
     A.run("delete SEEN['At Amy'];dbq=__dq;DBON=__db0;GOT.att=__ga0;ATT_OFF=__ao2;SEENSUB=false;ATT[__k2]=__amy;ATT_MINE[__k2]=__amyM;ATT_OK.add(__k2)");
     A.run("ME={role:'manager',name:'Jeff Bote'};applyMe();attEosCheck()");
-    for (let i = 0; i < 20 && !A.run("attAutoAbsent(pers('At Cy'),dkey(wall(Date.now())))"); i++) await sleep(250);   // Dec 2: the saved record is read first
+    for (let i = 0; i < 20 && !A.run("autoAbsent(pers('At Cy'),dkey(wall(Date.now())))"); i++) await sleep(250);   // Dec 2: the saved record is read first
     A.run("(()=>{const k=attId('At Ben',dkey(wall(Date.now())));if(!ATT[k])ATT[k]={in:Date.now()-150*6e4}})()");   // the test's own record of Ben is not in the database: put it back after the attendance list refreshed
-    check('no log-in until EOS: the day is marked Absent automatically', A.run("attAutoAbsent(pers('At Cy'),dkey(wall(Date.now())))") === true);
+    check('no log-in until EOS: the day is marked Absent automatically', A.run("autoAbsent(pers('At Cy'),dkey(wall(Date.now())))") === true);
     const at = J(A.run("JSON.stringify(['At Amy','At Ben','At Cy'].map(n=>{const a=attOf(n,fromLI(ymd(wall(Date.now()))+'T00:00'),Date.now());return{n,sch:a.sch,pres:a.pres,late:a.late,abs:a.abs}}))"));
     check('attendance is matched with the schedule: present / late / absent', at[0].pres === 1 && at[0].late === 1 && at[1].pres === 1 && at[1].late === 0 && at[2].abs === 1, JSON.stringify(at));
     // Nov 23: late lowers attendance; log-in times in 24-hour format
@@ -1833,7 +1681,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('... (Nov 27) a copy older than this screen\'s last change, or one arriving while a save waits, does not undo it', A.run("(()=>{const k=TOOLS;TOOLS=[{id:'z1',name:'Keep me',types:['aruba'],url:'https://x'}];TOOL_TS=Date.now();toolsSnap({list:[],ts:Date.now()-3000});const ok1=TOOLS.length===1;toolsSnap({list:[{id:'z2',name:'Newer',types:[],url:'https://y'}],ts:Date.now()+1000});const ok2=TOOLS.length===1&&TOOLS[0].name==='Newer';TOOLS=k;TOOL_TS=0;return ok1&&ok2})()") === true);
     check('playful style is on by default and only changes shapes and motion (colours stay from the theme)', A.run('cuteOn()') === true && htmlSrc.includes("body.cute .cc{border-radius:20px!important;border:2px solid color-mix(in srgb,var(--ac) 10%,#eef0f4)!important") && htmlSrc.includes("body.cute:not(.ssn-on){background-image:"));
     check('... it can be switched off per screen in Settings → Theme', htmlSrc.includes('onchange="cuteSet(this.checked)"') && htmlSrc.includes("localStorage.getItem('pat_cute')!=='0'"));
-    check('playful case window and settings: styling only (checklist rows get a style hook, colours from the theme)', htmlSrc.includes("body.cute #set-tabs button.border-\\[\\#0066cc\\]{background:var(--ac)!important") && htmlSrc.includes('return `<div class="ci-row ${it.done?\'ci-done\':\'\'} flex items-start gap-2 py-2 border-b border-gray-100'));
+    check('playful case window and settings: styling only (checklist rows get a style hook, colours from the theme)', htmlSrc.includes("body.cute #set-tabs button.border-\\[\\#0066cc\\]{background:var(--ac)!important") && htmlSrc.includes('return `<div data-k="${esc(it.id)}" class="ci-row ${it.done?\'ci-done\':\'\'} flex items-start gap-2 py-2 border-b border-gray-100'));
     // Nov 25 (22:50)
     const mwc = J(A.run(`JSON.stringify((()=>{const n=Date.now();return{a:mwCell({mw:{s:n,e:n+36e5},mwUp:[]}),b:mwCell({mw:{s:n},mwUp:[]}),c:mwCell({}),x:xdt(n)}})())`));
     check('cases table: maintenance window start and end shown (Dec 9: as the first column)', htmlSrc.includes('<thead><tr class="text-[#0A1C2E]">\n<th class="px-4 py-3 font-bold nw">Maintenance Window</th><th class="px-4 py-3 font-bold nw">Account Name</th>') && mwc.a.includes(mwc.x) && mwc.a.includes('End') && mwc.b.includes('not set') && mwc.c.includes('—'), JSON.stringify(mwc));
@@ -1996,7 +1844,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
       check('... the card says "Coordinator scorecard" and lists the coordinator KPIs', card.includes('POC scorecard') && card.includes('Approval response time') && card.includes('Temporary reassignment care') && !card.includes('Hand-over queue care'));
       check('... the score guide and the Excel file include the coordinator table / sheet', htmlSrc.includes('${scTable(SCWC)}') && htmlSrc.includes("'POC scorecard','PAT · POC scorecard"));
       A.run("COORDS=__co;COD=__cod2;CASES.length=0;__scc.forEach(c=>CASES.push(c))");
-      check('tool tiles: the original look, a little smaller (easy to click)', !htmlSrc.includes('.tl-tile{display:inline-grid') && htmlSrc.includes('.tl-tiles{grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:9px}') && htmlSrc.includes('.tl-tile .em{font-size:23px}'));
+      check('tool tiles: the original look, a little smaller (easy to click)', !htmlSrc.includes('.tl-tile{display:inline-grid') && htmlSrc.includes('.tl-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:9px}') && htmlSrc.includes('.tl-tile .em{font-size:23px;') && (htmlSrc.match(/\n\.tl-tile\{/g) || []).length === 1);
       check('the case window shows the owner\'s picture (initials when there is none)', htmlSrc.includes(`hasFace(c.owner)?welAvatar(c.owner).replace('class="wl-av"','class="wl-av av-o shrink-0"')`) && htmlSrc.includes('.wl-av.av-o{--d:3rem'));
     }
     A.run("COD={cur:null,hist:[]};xreqRender();hide('mention-modal');NOTICE_OPEN=false;Object.keys(ST).filter(k=>/^(CH|SLA)-/.test(k)).forEach(k=>{clearTimeout(ST[k]);ST[k]=0;PEND.delete(k)})");
@@ -2008,7 +1856,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('log-in times are shown in 24-hour format like the schedule', /^\d{2}:\d{2}$/.test(A.run("attTime(fromLI(ymd(wall(Date.now()))+'T21:07'),ymd(wall(Date.now())))")) && A.run("attTime(fromLI(ymd(wall(Date.now()))+'T21:07'),ymd(wall(Date.now())))") === '21:07' && A.run("attTime(0)") === '—');
     check('the attendance list and its Excel sheet use the 24-hour time', htmlSrc.includes("${td((x.in?attTime(x.in,x.k):x.act?") && htmlSrc.includes("x.in?attTime(x.in,x.k)+(x.st==='Late'?' LATE':''):''"));
     check('a LATE tag is shown beside a late log-in time (list and Excel)', htmlSrc.includes('font-bold text-amber-700\\">LATE</span>') || htmlSrc.includes('font-bold text-amber-700">LATE</span>'));
-    A.run("ATT_SINCE=Date.now()-2*864e5");
+    A.run("ATT_SINCE=Date.now()-2*864e5;ATT_TAG0=0");   // (the real first month: no Absent mark from December 2026 on is on file)
     const gm = J(A.run("JSON.stringify(['At Amy','At Cy'].map(n=>{const a=attOf(n,fromLI(ymd(wall(Date.now()))+'T00:00'),Date.now());return{sch:a.sch,pres:a.pres,abs:a.abs}}))"));
     check('the month attendance was set up in counts every scheduled shift as present (100%) except Absent on the schedule', gm[0].pres === 1 && gm[1].pres === 1 && gm[1].abs === 0 && attTxtCheck(), JSON.stringify(gm));
     A.run(`pers('At Cy').msch={[dkey(wall(Date.now()))]:'Absent'}`);
@@ -2048,7 +1896,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     A.run("storeModeSet('FT-0','type')");
     check('Store number: "Type store number" shows a box to type it in (N/A cleared)', String(A.els['case-body'].innerHTML).includes('id="cd-store"') && A.run("getCase('FT-0').store") === '');
     A.run("cdSet('FT-0','store','7788');STM={};openId=null");
-    check('what is being typed is kept in the browser and put back after a reload', htmlSrc.includes("document.addEventListener('input',draftInput,true)") && htmlSrc.includes('function draftRestore()') && htmlSrc.includes("try{draftRestore()}catch(e){}"));
+    check('what is being typed is kept in the browser and put back after a reload', htmlSrc.includes("document.addEventListener('input',draftInput,true)") && htmlSrc.includes('function draftRestore(quiet)') && htmlSrc.includes("try{draftRestore()}catch(e){}"));
     // quiet alerts
     A.run("ME={role:'agent',name:'Joerolyn Franquelli'};applyMe()");
     check('Joerolyn Franquelli and Jose Teves get no alarms or alert pop-ups (announcements still pop up)', A.run('quietMe()') === true && A.run("isQuiet('Jose Teves')") === true && A.run("(()=>{const ss=syncSound;syncSound=()=>{};ASND={};alertSound('rem-pop','rem',true);const a=!ASND['rem-pop'];alertSound('ann-pop','ann',false);const b=!!ASND['ann-pop'];ASND={};syncSound=ss;return a&&b})()") === true);
@@ -2107,7 +1955,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     A.run('wq=__wq;DBON=__db0');
     check('the automatic EOS aux, availability, aux reasons, idle sign-in and coordinator on duty all save status only', (htmlSrc.match(/saveStatus\(/g) || []).length >= 6 && !/eosAux=e;chn\.push\(p\.name\);ch=true\}\}\);\nif\(ch\)\{if\(!SIMON\)saveStaff/.test(htmlSrc));
     check('a newer schedule from another screen is never ignored because of a computer\'s clock', htmlSrc.includes("mine=!!STAFFT||STAFF_BUSY>0;if(Array.isArray(l)&&l.length)STAFF_DOC=dd;") && !htmlSrc.includes('(dd.ts||0)<STAFF_TS'));
-    check('the screen that runs the hand-over is chosen on the server\'s clock', htmlSrc.includes('function eosLeader(){if(SIMON||!DBON||!dbq||!MYID)return true;if(window.__petCacheOnly)return false;const now=srvNow();') && typeof A.run('srvNow()') === 'number');
+    check('the screen that runs the hand-over is chosen on the server\'s clock', /function eosLeader\(\)\{if\(SIMON\|\|!DBON\|\|!dbq\|\|!MYID\)return true;if\(window\.__petCacheOnly[^\n]{0,80}\)return false;const now=srvNow\(\);/.test(htmlSrc) && typeof A.run('srvNow()') === 'number');
   }
   // ---------- Nov 18: COD aux, transfer several cases, cached copy after a reload ----------
   {
@@ -2155,19 +2003,17 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     { const e = A.run("JSON.stringify(dueEvents(1,Infinity).filter(e=>e.c.id==='OH-2').map(e=>({own:e.own,eosOf:e.eosOf,st:e.st})))");
       const x = JSON.parse(e)[0] || {};
       check('a due miss counts for whoever owned the case when the reminder fell due (not for the next owner)', x.own === 'Cd Off' && !x.eosOf && !x.st); }
-    check('a late end-of-shift hand-over says when the shift ended and that nobody was available then', htmlSrc.includes('nobody was available then: case handed over to'));
     A.run("CASES.length=0;STAFF=STAFF.filter(p=>p.name!=='Cd Off')");
     // Nov 18 (11:45): reports include cases outside the 1,000 newest kept on screen, and every hand-over is logged
     A.run("(()=>{const n=Date.now(),c=caseFromDoc('OLD-9',{owner:'Cd Ben',ts:n-40*86400000,items:[]});c.log=[{ts:n-3600000,action:'Model number updated',by:'Cd Ben',details:'x',d:''}];REPCASE['OLD-9']=c;PD_CACHE.clear();CIX=null})()");
     check('reports count an older case worked on in the period even if it is not among the 1,000 newest on screen', A.run("perfCases().some(c=>c.id==='OLD-9')") && A.run("caseIndex().items.some(it=>it.c.id==='OLD-9'&&it.wt.has('Cd Ben'))"));
     A.run("delete REPCASE['OLD-9'];PD_CACHE.clear();CIX=null");
     check('a second hand-over between the same two people on the same day gets its own history line', htmlSrc.includes("+'_'+(Array.isArray(c.ownh)?c.ownh.length:0)}:null"));
-    check('reports read the period day by day (no 20,000-entry cut-off) and the scorecard and Excel wait for it', htmlSrc.includes("for(let x=a0;x<=a1;x+=D)") && htmlSrc.includes("try{await Promise.race([Promise.all([loadRepAct(perfRange()[0]-21*864e5,perfRange()[1]),attHistLoad()]),new Promise(r=>setTimeout(r,20000))])}catch(e){}"));
+    check('reports read the period day by day (no 20,000-entry cut-off) and the scorecard and Excel wait for it', htmlSrc.includes("for(let x=a0;x<=a1;x+=D)") && htmlSrc.includes("try{await Promise.race([Promise.all([loadRepAct(perfRange()[0]-21*864e5,perfRange()[1]),attHistLoad(),auxLoad(perfRange()[0]-21*864e5,perfRange()[1])]),new Promise(r=>setTimeout(r,20000))])}catch(e){}"));
     check('a "⇄ Transfer cases" button sits next to Add Case', htmlSrc.includes('onclick="bulkOpen()"'));
     // reload: the copy kept in the browser
     A.run("window.__petCacheOnly=true");
     check('while only the browser\'s kept copy is shown, no screen deals hand-overs', A.run("eosLeader()") === false || A.run("SIMON||!DBON") === true);
-    check('... and no balancing runs on it', htmlSrc.split('STAFFLOADED&&!window.__petCacheOnly').length >= 5);
     A.run("window.__w=wq;window.__n=0;wq=(k)=>{__n++;(window.__wk=window.__wk||[]).push(String(k))};window.__d=DBON;DBON=true;saveStatus=__ss;STAFF_DOC={list:J(STAFF),ts:1,rgh:{}};saveStatus('Cd Ben')");
     check('a status save waits for the server\'s copy (no older schedule written back)', A.run("(window.__wk||[]).filter(k=>k==='staff').length") === 0);
     A.run("window.__petCacheOnly=false");
@@ -2261,7 +2107,6 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     const ag = (name, a, b, st) => ({ name, role: 'Support', start: T(nowM + a), end: T(nowM + b), days: [1, 1, 1, 1, 1, 1, 1], status: st || 'available' });
     A.run('STAFF=' + JSON.stringify([ag('Cl Gone', -540, -2), ag('Cl Amy', -200, 300), ag('Cl Ben', -200, 300)]) + ';ensureMgrs(STAFF);STAFFLOADED=true;SIMON=false');
     A.run("(()=>{CASES.length=0;const c=mkCase('CL-1','Cl Gone',{});c.closed=true;c.closedAt=Date.now()-60000;CASES.push(c);CASES.push(mkCase('CL-2','Cl Gone',{}));eosCheck()})()");
-    check('a closed case is not handed over at EOS (open ones are)', A.run("getCase('CL-1').owner") === 'Cl Gone' && A.run("getCase('CL-2').owner") !== 'Cl Gone');
     A.run("reassign(getCase('CL-1'),'Cl Amy','test')");
     check('a closed case never moves, whatever asks for it', A.run("getCase('CL-1').owner") === 'Cl Gone');
     A.run("(()=>{const d=mkCase('CL-3','Cl Amy',{});d.items.forEach(i=>{i.done=true});CASES.push(d);ME={role:'agent',name:'Cl Ben'};applyMe();finalizeClose('CL-3',{met:true})})()");
@@ -2341,7 +2186,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('... not on another agent\'s screen', A.run("(()=>{ME={role:'agent',name:'Mw Ben'};SIM_USER='Mw Ben';const l=mwnList().length;ME={role:'agent',name:'Mw Amy'};SIM_USER='Mw Amy';return l})()") === 0);
     A.run("mwnAck('MW-3')");
     check('... Acknowledge is recorded in the case and leaves the notice', A.run("(()=>{const c=getCase('MW-3');return !!(c.mwAck&&c.mwAck.s===c.mw.s&&c.mwAck.by==='Mw Amy'&&c.log.some(l=>l.action==='Maintenance window reminder acknowledged'&&/starts in/.test(l.details)))})()") === true && String(A.run("$('mwn-pop').innerHTML")).includes('Maintenance window reminder (1)') && A.run("CX.includes('mwAck')") === true);
-    check('... and does not count as an update for productivity', A.run("wkHas(getCase('MW-3'),'Mw Amy')") === false && A.run("workersIn(getCase('MW-3'),0,Date.now()+1e7).has('Mw Amy')") === false);
+    check('... and does not count as an update for productivity', A.run("wkHas(getCase('MW-3'),'Mw Amy')") === false && A.run("workTimes(getCase('MW-3')).has('Mw Amy')") === false);
     A.run("mwnAck('MW-2')");
     check('... Acknowledge all / the last one closes the notice', A.run("$('mwn-pop').classList.contains('hidden')") === true);
     A.run("getCase('MW-3').mw.s=Date.now()+5*60000;RID++");
@@ -2410,7 +2255,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     A.run("(()=>{const c=mkCase('DU-1','Mw Amy',{});c.items.push({id:'d1',text:'Within warning',done:false,rem:{at:Date.now()+3*60000,text:'Within warning',by:'Mw Amy',setAt:Date.now()-36e5}},{id:'d2',text:'Past ETA',done:false,rem:{at:Date.now()-60000,text:'Past ETA',by:'Mw Amy',setAt:Date.now()-36e5}});CASES.push(c);TAB='active';DUEF=false;MWF=false;RID++;render()})()");
     check('5 minutes before the ETA a reminder is not counted as due (tile / due list) — only once the ETA has passed', A.run("dueList(getCase('DU-1')).map(x=>x.it?x.it.id:(x.i||x.id||x.r.text)).length") === 1 && A.run("dueList(getCase('DU-1'))[0].r.text") === 'Past ETA' && A.run("pending(getCase('DU-1')).some(x=>x.r.text==='Within warning')") === true && A.run("ALERT_LEAD") > 0, A.run("JSON.stringify({d:dueList(getCase('DU-1')).map(x=>x.r.text),p:pending(getCase('DU-1')).map(x=>x.r.text),L:ALERT_LEAD})"));
     check('... the Due Reminders tile counts only the reminder past its ETA', /Due Reminders<\/div><div[^>]*>1</.test(String(A.els['stats'].innerHTML)), String(A.els['stats'].innerHTML).slice(String(A.els['stats'].innerHTML).indexOf('Due Reminders'), String(A.els['stats'].innerHTML).indexOf('Due Reminders') + 160));
-    check('... and a missed due is counted only after the ETA', A.run("dueEvents(Date.now()-864e5,Date.now()+864e5).filter(e=>e.c.id==='DU-1').map(e=>e.text).join()") === 'Past ETA');
+    check('... and a missed due is counted only 15 minutes after the ETA (Dec 29): nothing yet one minute after it, one miss after 16 minutes', A.run("dueEvents(Date.now()-864e5,Date.now()+864e5).filter(e=>e.c.id==='DU-1').length") === 0 && A.run("(()=>{const r=getCase('DU-1').items.find(i=>i.id==='d2').rem;r.at-=15*6e4;const x=dueEvents(Date.now()-864e5,Date.now()+864e5).filter(e=>e.c.id==='DU-1').map(e=>e.text).join();r.at+=15*6e4;return x})()") === 'Past ETA');
     A.run("(()=>{const i=CASES.findIndex(c=>c.id==='DU-1');if(i>=0)CASES.splice(i,1);RID++})()");
     // the Cases today change (transfers by hand marked m:1) leaves productivity / scorecard numbers unchanged
     A.run("(()=>{ME={role:'manager',name:'Jeff Bote'};SIM_USER='Jeff Bote';applyMe();window.__pf=mkCase('PF-1','Mw Amy',{nw:1});CASES.push(__pf);const t0=Date.now()-36e5;__pf.ownh=[{n:'Mw Amy',at:t0},{n:'Mw Ben',at:t0+6e5,m:1}];__pf.owner='Mw Ben';logc(__pf,'Note','Mw Ben','worked',{ts:t0+9e5});const w=getCase('MW-4');w.ownh=[{n:'Mw Amy',at:t0},{n:'Mw Ben',at:t0+6e5}];w.owner='Mw Ben';logc(w,'Note','Mw Ben','worked',{ts:t0+9e5});logc(getCase('MW-2'),'Note','Mw Amy','worked',{ts:t0+9e5})})()");
@@ -2656,7 +2501,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
   }
   // ---------- Dec 2 (06:20): the simulation shows the new alerts ----------
   {
-    check('simulation: maintenance window notice (before the start, then at the start) and a temporary ownership notice, with voice alerts; listed in the timeline', htmlSrc.includes('m.simMw=true') && htmlSrc.includes("st:'ok',ntf:1,sim:true") && htmlSrc.includes('temporary ownership notice for the coordinator on duty (🗣 voice alert)') && htmlSrc.includes('Manager/Coordinator mention (🗣 voice alert)') && A.run("String(mwnList+'').includes('c.simMw')") && A.run("String(tmpList+'').includes('t.sim')"));
+    check('simulation: maintenance window notice (before the start, then at the start) and a temporary ownership notice, with voice alerts; listed in the timeline', htmlSrc.includes('m.simMw=true') && htmlSrc.includes("st:'ok',ntf:1,sim:true") && htmlSrc.includes('temporary ownership notice for the POC on duty (🗣 voice alert)') && htmlSrc.includes('Manager/POC mention (🗣 voice alert)') && A.run("String(mwnList+'').includes('c.simMw')") && A.run("String(tmpList+'').includes('t.sim')"));
   }
   // ---------- Dec 6 (17:44): active cases sorted by the nearest maintenance window start; today's maintenance window pop-up ----------
   {
@@ -2697,7 +2542,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     await new Promise(r => setTimeout(r, 50)); r.end = J(A.run('JSON.stringify(window.__wqc)'));
     check('page going away: saves waiting behind one still on its way are sent at once (none lost), in order, and never twice', r.before.length <= 1 && JSON.stringify(r.after) === '["first","alarm","item"]' && JSON.stringify(r.end) === '["first","alarm","item"]', JSON.stringify(r));
   }
-  check('... the page-closing handler sends them, and remembers the open case / alarm form', /try\{flushSaves\(\)\}catch\(e\)\{\}try\{wqFlush\(\)\}catch\(e\)\{\}try\{toolFlush\(\)\}catch\(e\)\{\}try\{uiKeep\(\)\}catch\(e\)\{\}\}\)/.test(htmlSrc));
+  check('... the page-closing handler sends them, and remembers the open case / alarm form', /'pagehide',\(\)=>\{try\{uiKeep\(\)\}catch\(e\)\{\}[\s\S]{0,400}?try\{flushSaves\(\)\}catch\(e\)\{\}try\{wqFlush\(\)\}catch\(e\)\{\}try\{toolFlush\(\)\}catch\(e\)\{\}\}\)/.test(htmlSrc));
   check('alarm set / removed / completed and a new checklist item are saved at once', ["logc(c,'Reminder set',SIM_USER,`${fmt12(d)} — ${text}`);saveCrit(c);", "logc(c,'Reminder removed',SIM_USER,it.text.slice(0,50));saveCrit(c);", "logc(c,'Item auto-completed','System',it.text.slice(0,60));saveCrit(c);", "logc(c,'Item added',SIM_USER,v.slice(0,50));saveCrit(c);"].every(x => htmlSrc.includes(x)));
   // ---------- Dec 4: scroll bars (Add a new case window, cases table, page) ----------
   check('the "Add a new case" window scrolls again (the rounded-corner theme no longer hides its scroll bar)', htmlSrc.includes('body.cute #add-card{overflow-x:hidden;overflow-y:auto}') && htmlSrc.indexOf('body.cute #add-card{overflow-x:hidden;overflow-y:auto}') > htmlSrc.indexOf('body.cute #case-modal>div,body.cute #settings>div,body.cute #add-card'));
@@ -2712,10 +2557,10 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
       const out={roland:st1('Roland De Juan'),nolog:st1('Dj Nolog'),present:st1('Dj Present'),builtIn:!!ATTFIX.days};attFixSet({days:{'2026-12-01':{absent:['Roland De Juan']}},marks:{}});out.savedDay=st1('Dj Nolog');attFixSet({marks:{}});
       // another day: no log-in, but cases updated during the shift -> Present (case activity); no activity -> Absent
       const k2='2026-11-25',e2=new Date('2026-11-25T00:00:00').getTime(),e2e=new Date('2026-11-25T23:59:00').getTime();['Dj Worked','Dj Nolog'].forEach(n=>delete ATT[attId(n,k2)]);
-      const c=mkCase('DJ-1','Dj Worked',{});c.log.push({id:'dj',action:'Note added',by:'Dj Worked',ts:new Date('2026-11-25T10:05:00').getTime(),details:'x'});CASES.push(c);WORKX=null;
+      const c=mkCase('DJ-1','Dj Worked',{});c.log.push({id:'dj',action:'Note added',by:'Dj Worked',ts:new Date('2026-11-25T10:05:00').getTime(),details:'x'});CASES.push(c);WORKX=null;const kA=ATT;ATT=Object.assign({},ATT,{zz_mate:{n:'Zz Mate',d:'x',in:e2+9*36e5,ts:e2+9*36e5}});   // a colleague logged in that day
       const w=attOf('Dj Worked',e2,e2e).list.find(x=>x.k===k2),nw=attOf('Dj Nolog',e2,e2e).list.find(x=>x.k===k2);out.worked=w&&w.st;out.act=!!(w&&w.act);out.notWorked=nw&&nw.st;
       // a manager corrects one shift, then undoes it
-      ME={role:'manager',name:'Jeff Bote'};const db=DBON;DBON=false;attMark('Dj Nolog',k2,'present');out.marked=attOf('Dj Nolog',e2,e2e).list.find(x=>x.k===k2).st;attMark('Dj Nolog',k2,null);out.undone=attOf('Dj Nolog',e2,e2e).list.find(x=>x.k===k2).st;DBON=db;
+      ME={role:'manager',name:'Jeff Bote'};const db=DBON;DBON=false;attMark('Dj Nolog',k2,'present');out.marked=attOf('Dj Nolog',e2,e2e).list.find(x=>x.k===k2).st;attMark('Dj Nolog',k2,null);out.undone=attOf('Dj Nolog',e2,e2e).list.find(x=>x.k===k2).st;DBON=db;ATT=kA;
       CASES.length=0;keep.forEach(x=>CASES.push(x));WORKX=null;ATTFIX=fx;STAFF=sv;ATT_SINCE=since;ME=me;return out})())`));
     check('December 1: no built-in correction any more — a missing log-in is Absent like any other day (fixed with "＋ Log-in")', !r.builtIn && r.roland.startsWith('Absent') && r.nolog.startsWith('Absent'), JSON.stringify(r));
     check('... an old whole-day correction saved in the database (config/attfix days) is ignored', r.savedDay.startsWith('Absent'), JSON.stringify(r));
@@ -2840,9 +2685,9 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('... the case details show the vendor (estimate in USD, who, when) and the site', /Barrister USA/.test(v.row) && v.row.includes('$259.70 USD') && v.row.includes('TX, 75001, United States') && /Ana/.test(v.row));
     check('Dec 19 (17:59): ... on every case, CSR cases too', /vs-tile/.test(v.csr) && /Vendor/.test(v.csr));
     check('... the first tool on the shelf, before the link tools', A.run(`(()=>{const c={id:'VS-7',caseType:'aruba',arubaNo:'A1'},k=TOOLS;TOOLS=[{id:'t1',name:'Link tool',url:'https://example.com/{id}',types:[ctype(c)]}];const h=toolShelf(c);TOOLS=k;return h.indexOf('vs-tile')>=0&&h.indexOf('vs-tile')<h.indexOf('Link tool')})()`) === true);
-    check('... its rate card is in Settings → Timezone and Data (managers and the developer), not a tab of the pop-up', htmlSrc.includes('${acctSection()}${casesSection()}${vsRatesSection()}${cacheSection()}') && htmlSrc.includes("function vsRatesSection(){if(ME.role!=='manager')return '';"));
+    check('... its rate card is in Settings → Timezone and Data (managers and the developer), not a tab of the pop-up', htmlSrc.includes('${acctSection()}${casesSection()}${vsRatesSection()}${veSection()}${cacheSection()}') && htmlSrc.includes("function vsRatesSection(){if(ME.role!=='manager')return '';"));
     check('... the vendor and the site are saved with the case', v.cx && v.doc.join() === 'vendor,site', v);
-    check('... the selector code and the rate card are added by the server at the very end of the page (after the app starts), not fetched through the data connection', !htmlSrc.includes('root.RC=') && require('fs').readFileSync(require('path').join(__dirname, '..', 'streamlit_app.py'), 'utf8').includes('page = late_vendor(page)') && htmlSrc.includes("if(window.__vsReal)return window.__vsReal(cid,tab);"));
+    check('... the selector code and the rate card are added by the server at the very end of the page (after the app starts), not fetched through the data connection', !htmlSrc.includes('root.RC=') && require('fs').readFileSync(require('path').join(__dirname, '..', 'streamlit_app.py'), 'utf8').includes('page = late_vendor(page)') && htmlSrc.includes("if(window.__vsReal)return window.__vsReal(cid);"));
     const got = await new Promise(res => { A.ctx.__vr = null; A.run("window.__petVendor('vendor_rates').then(r=>{__vr={ok:!!(r&&r.b64),n:(r.b64||'').length}},e=>{__vr={err:String(e)}})"); const t0 = Date.now(); const it = setInterval(() => { const x = A.run('typeof __vr!=="undefined"?__vr:null'); if (x || Date.now() - t0 > 8000) { clearInterval(it); res(x) } }, 100) });
     check('... (fallback) the rate card can still come from the server', got && got.ok && got.n > 100000 && got.n < 400000, got);
   }
@@ -2856,13 +2701,13 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
   {
     check('Dec 16: New Year sounds — a voice says each number with a tick, then fireworks, party horns and a crowd shouting “Happy New Year! Welcome <year>!”; stopped with “Cheers!”; a switch per screen', htmlSrc.includes("if(NYC.n!==n){NYC.n=n;try{nyCountTick(n)}catch(e){}}") && htmlSrc.includes("nySay(numWords(k),") && htmlSrc.includes("nySay('Welcome '+y+'!'") && htmlSrc.includes("try{nyCelebrate(big?22:10)}catch(e){}") && htmlSrc.includes("function nyWelcomeClose(){const d=$('ssn-nyw');if(d&&d.remove)d.remove();nySndStop()}") && htmlSrc.includes('New Year sounds on my screen'));
     A.run("window.__spk=[];window.speechSynthesis={speak:u=>__spk.push(u.text),cancel:()=>{},getVoices:()=>[]};window.SpeechSynthesisUtterance=function(t){this.text=t};VOL=.8");
-    A.run("(()=>{const st=setTimeout;setTimeout=f=>{f();return 0};try{nyCountSnd(3);nyCelebrate(1)}finally{setTimeout=st}})()");
+    A.run("(()=>{const st=setTimeout;setTimeout=f=>{f();return 0};try{nyCountTick(3);nyCountVoice(3);nyCelebrate(1)}finally{setTimeout=st}})()");
     const spk = J(A.run('JSON.stringify(__spk)'));
     check('... the countdown voice says the number, and the crowd shouts Happy New Year and Welcome to the coming year', spk[0] === 'three' && spk.includes('Happy New Year!') && spk.some(x => /^Welcome twenty [a-z-]+!$/.test(x)), spk);
     check('Dec 16 (14:10): the year is said as words — “twenty twenty-seven”, not “two zero two seven”', A.run("[2027,2028,2030,2045,2100,2005].map(yearWords).join('|')") === 'twenty twenty-seven|twenty twenty-eight|twenty thirty|twenty forty-five|twenty-one hundred|two thousand five');
     check('... one clear voice at normal pitch (no raised pitch / random voices), effects turned down while it speaks, sounds made a second at a time', htmlSrc.includes("u.rate=o.rate||1;u.pitch=1;") && htmlSrc.includes("function nyDuck(on)") && htmlSrc.includes("if(until<end)nyAt(step,700)") && !htmlSrc.includes("pitch:1.4"));
     check('... the countdown voice keeps time with the screen: each number is said just before it shows (by the measured voice start-up time), a late one is skipped and a number still being said is cut when the next is due', htmlSrc.includes("if(NYC.vn>=1&&ms<=NYC.vn*1000+lead)") && htmlSrc.includes("if(NYS.q>0){speechSynthesis.cancel();"));
-    A.run("__spk=[];localStorage.setItem('pat_nysnd','off');nyCountSnd(2)");
+    A.run("__spk=[];localStorage.setItem('pat_nysnd','off');nyCountTick(2);nyCountVoice(2)");
     check('... silent when the New Year sounds are switched off on this screen', J(A.run('JSON.stringify(__spk)')).length === 0);
     A.run("localStorage.removeItem('pat_nysnd')");
     const yr = d => A.run(`(()=>{const _d=Date.now,T=new Date(${JSON.stringify(d)}).getTime();Date.now=()=>T;try{return nyYear()+'|'+(nyTarget()===new Date('${String(+d.slice(0, 4) + 1)}-01-01T00:00:00+08:00').getTime())}finally{Date.now=_d}})()`);
@@ -2896,7 +2741,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
         STAFF=[{name:'Oh Amy',role:'Support',days:[1,1,1,1,1,1,1],msch:m}];STAFF.forEach(p=>p.sch=mkSch(p));const c=mkCase('OH-1','Oh Amy',{});const T=Date.now()-60*6e4;c.items=[{id:'i1',text:'Call',done:false,rem:{at:T-SIM_OFFSET,text:'Call',by:'Oh Amy',fired:true}}];CASES.push(c);CIX=null;PD_CACHE&&PD_CACHE.clear&&PD_CACHE.clear()})()`);
       const oh = J(A.run("JSON.stringify((()=>{const ev=dueEvents(Date.now()-864e5,Date.now()).filter(e=>e.c.id==='OH-1');const P=perfCompute(Date.now()-864e5,Date.now()).rows.find(r=>r.n==='Oh Amy')||{};return{off:ev.map(e=>e.off),miss:P.miss,open:P.open,offN:P.offN}})())"));
       check('Dec 16: a reminder that fell due outside the agent’s work hours is not counted against them (no due miss, not open in their numbers)', oh.off[0] === true && !oh.miss && !oh.open && oh.offN === 1, oh);
-      check('... one due on shift but acknowledged after the shift counts only the time on shift; the lists / Excel say “not counted” for off-hours ones', htmlSrc.includes('ackW=Math.max(0,sh.en-T)+') && htmlSrc.includes("const d=e.ackW!=null?e.ackW:") && htmlSrc.includes("’s work hours — not counted."));
+      check('... one due on shift but acknowledged after the shift counts only the time on shift; the lists / Excel say “not counted” for off-hours ones', htmlSrc.includes('ackW=Math.max(0,sh.en-T)+') && htmlSrc.includes("const d=e.ackW!=null?e.ackW:") && htmlSrc.includes("Not counted: '+esc(e.no.t)+'.") && htmlSrc.includes("'Not counted: '+e.no.t+'. '") && htmlSrc.includes("'NOT counted against them: '+e.no.t+'. '"));
       A.run("STAFF=__oS;CASES.length=0;__oC.forEach(c=>CASES.push(c));CIX=null");
     }
     check('Dec 16 maintenance window pop-up: “Later” is per person and per window start — a new window that passes asks again', htmlSrc.includes("+'|'+(mwStart(c)||0)},mwLaterOn=c=>") && htmlSrc.includes("profileKey(canon(c.mwLater.by||''))===profileKey(canon(SIM_USER||ME.name||''))"));
@@ -2987,6 +2832,70 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
     check('... the scorecard and the Excel show it (e.g. "75% (3 of 4 held cases updated · 1 shift)"), the productivity table has a Daily coverage column', A.run("covTxt({cov:{sh:1,H:4,U:3,avg:.75}})") === '75% (3 of 4 held cases updated · 1 shift)' && htmlSrc.includes("${th('Daily coverage',") && htmlSrc.includes("'Active days','Daily coverage (productivity rating)']"));
   }
 
+  // ---------- Dec 29 (11:46): a due miss only 15 minutes after the ETA; never against someone off shift, OFF, on PTO, on Lunch or on Break ----------
+  {
+    A.run(`(()=>{window.__k9={S:STAFF,C:CASES.slice(),A:AUXL,R:{...RPT}};const at=window.__at=(d,h,m,s)=>unwall(new Date(2026,11,d,h,m||0,s||0));
+      const P=(n,v,o)=>{const p=Object.assign({name:n,role:'Support',start:'06:00',end:'15:00',days:[1,1,1,1,1,1,1],status:'available',msch:{}},o||{});for(let d=14;d<=27;d++)p.msch['2026-12-'+d]=typeof v==='function'?v(d):v||'06:00-15:00';p.sch=mkSch(p);return p};
+      STAFF=[P('Mi Amy'),P('Mi Off',d=>d===22?'OFF':'06:00-15:00'),P('Mi Pto',d=>d===22?'PTO':'06:00-15:00'),P('Mi Abs',d=>d===22?'Absent':'06:00-15:00'),P('Mi Nite','22:00-07:00'),P('Mi Lun'),P('Mi Brk'),P('Mi Adm','06:00-15:00',{status:'unavailable',reason:'Admin',reasonAt:at(22,8)}),P('Mi Now','06:00-15:00',{status:'unavailable',reason:'Lunch',reasonAt:at(22,12)}),P('Mi Old','06:00-15:00',{status:'unavailable',reason:'Break',reasonAt:at(21,14,30)}),P('Mi Poc')];ensureMgrs(STAFF);
+      AUXL={};[['Mi Lun','Lunch',at(22,12),at(22,13)],['Mi Brk','Break',at(22,10,20),at(22,10,35)],['Mi Nite','Lunch',at(21,23,50),at(22,0,50)],['Mi Poc','Lunch',at(22,12),at(22,13)]].forEach(([n,r,a,b])=>{AUXL[akey(n)+'_'+a]={n,r,ts:a,b}});
+      CASES.length=0;window.__r9=(id,own,T,o)=>{o=o||{};const c=mkCase('MI-'+id,own,{account:'Mi'}),recv=T-5*36e5,tx='Call '+id;c.T9=T;c.recv=c.ts=recv;c.credit={n:own,at:recv};c.ownh=null;c.log=[];const L=(ts,action,by,details,i)=>{const x={ts,action,by,details,case:c.id,d:''};if(i)x.id=i;c.log.unshift(x)};
+        L(recv,'Case created','System','x');const it={id:'i',text:tx,done:false,by:own,at:recv,rem:{at:T,text:tx,by:own,setAt:recv,fired:true}};c.items=[it];if(!o.early)L(T,'Reminder ETA reached','System',tx+' · ETA reached','due_'+c.id+'_i_'+T+'_eta');
+        if(o.ack){it.rem.done={at:o.ack,by:own,text:'ok'};it.done=true;it.doneAt=o.ack;it.doneBy=own;L(o.ack,'Reminder completed',own,tx+' — Documentation: ok')}
+        if(o.moved){it.rem={at:T+6*36e5,text:tx,by:own,setAt:o.moved,fired:false};L(o.moved,'Reminder set',own,'4:00 PM — '+tx)}
+        if(o.moved2){it.rem={at:T+7*36e5,text:tx,by:own,setAt:o.moved2,fired:false};L(o.moved2,'Reminder set',own,'5:00 PM — '+tx)}
+        if(o.later){it.rem.done={at:o.later,by:own,text:'ok'};it.rem.at=T+6*36e5;L(o.later,'Reminder completed',own,tx+' — Documentation: ok')}
+        if(o.off){it.rem=null;L(o.off,'Reminder removed',own,tx)}
+        if(o.shut){L(o.shut,'Case closed',own,'Canceled');if(o.open)L(o.open,'Case reopened',own,'x');else{c.closed=true;c.closedAt=o.shut}}
+        if(o.to){c.owner=o.to[0];L(o.to[1],'Ownership transferred','Jeff Bote','Transferred by Jeff Bote. '+own+' → '+o.to[0]+'.')}
+        if(o.tmp)L(T-6e5,'Temporary ownership assigned','System',own+' is on PTO: temporarily given to '+o.tmp+' (POC on duty). Notified: '+o.tmp+'.');
+        CASES.push(c)};
+      const T=at(22,10),m=6e4,r=window.__r9;
+      r('ACK15','Mi Amy',T,{ack:T+15*m});r('ACK16','Mi Amy',T,{ack:T+15*m+1000});r('OPEN','Mi Amy',T);r('EARLY','Mi Amy',T,{ack:T-m,early:1});
+      r('MV10','Mi Amy',T,{moved:T+10*m});r('MV20','Mi Amy',T,{moved:T+20*m});r('MVTWICE','Mi Amy',T,{moved:T+5*m,moved2:T+40*m});r('MVACK','Mi Amy',T,{moved:T+5*m,later:T+6*36e5+5*m});r('RM10','Mi Amy',T,{off:T+10*m});r('RM30','Mi Amy',T,{off:T+30*m});
+      r('CL0','Mi Amy',T,{shut:T-36e5,early:1});r('CL10','Mi Amy',T,{shut:T+10*m});r('CL40','Mi Amy',T,{shut:T+40*m});r('REOPEN','Mi Amy',T,{shut:T-36e5,open:T+36e5,early:1});
+      r('OFF','Mi Off',T);r('PTO','Mi Pto',T);r('ABS','Mi Abs',T);r('NITE','Mi Nite',T);r('EOS15','Mi Amy',at(22,14,45));r('EOS14','Mi Amy',at(22,14,46));r('START','Mi Amy',at(22,6));r('BEFORE','Mi Amy',at(22,5,59));r('PTOACK','Mi Pto',T,{ack:T+36e5});
+      r('L1134','Mi Lun',at(22,11,45));r('L1146','Mi Lun',at(22,11,46));r('L1230','Mi Lun',at(22,12,30));r('L1259','Mi Lun',at(22,12,59));r('L1300','Mi Lun',at(22,13));r('LACK','Mi Lun',at(22,12,55),{ack:at(22,13,5)});r('LLATE','Mi Lun',at(22,12,30),{ack:at(22,14)});
+      r('B1010','Mi Brk',at(22,10,10));r('B1000','Mi Brk',at(22,10));r('NLUN','Mi Nite',at(22,0,10));r('NLUN2','Mi Nite',at(22,1));r('ADM','Mi Adm',T);
+      r('NOW','Mi Now',at(22,12,30));r('NOWB','Mi Now',at(22,11,30));r('OLD21','Mi Old',at(21,14,35));r('OLD22','Mi Old',T);r('TR5','Mi Amy',T,{to:['Mi Lun',T+5*m]});r('TMP','Mi Pto',T,{tmp:'Mi Poc'});r('TMPL','Mi Pto',at(22,12,10),{tmp:'Mi Poc'});
+      window.__v9=()=>{CIX=null;PD_CACHE.clear();const o={};dueScan(1,Infinity).forEach(e=>{if(e.c.T9===e.T)o[e.c.id.slice(3)]=e.lee?'on time '+Math.round((e.ack-e.T)/6e4):e.no?'not counted: '+e.no.t:'miss '+e.own+(e.open?' open':e.gone?' gone':'')});return o}})()`);
+    const v = J(A.run('JSON.stringify(__v9())')), is = (o, x) => Object.keys(o).filter(k => v[k] !== o[k]).map(k => k + ': ' + v[k]).join(' | ');
+    let bad = is({ ACK15: 'on time 15', ACK16: 'miss Mi Amy', OPEN: 'miss Mi Amy open', EARLY: undefined });
+    check('due miss (Dec 29): only when nobody acknowledged within 15 minutes after the ETA — exactly 15:00 is still on time, 15:01 is a miss', !bad, bad);
+    bad = is({ MV10: undefined, MVTWICE: undefined, MVACK: undefined, RM10: undefined, MV20: 'miss Mi Amy gone', RM30: 'miss Mi Amy gone' });
+    check('... a reminder moved to another time or taken off within the 15 minutes is no miss (also when it was moved again or acknowledged later); after them it is one, but no longer "still unacknowledged"', !bad, bad);
+    bad = is({ CL0: undefined, CL10: undefined, REOPEN: undefined, CL40: 'miss Mi Amy gone' });
+    check('... a case closed (canceled) before the 15 minutes were over leaves no miss; it used to count and stay open for ever', !bad, bad);
+    bad = is({ OFF: 'not counted: Mi Off was OFF', PTO: 'not counted: Mi Pto was on PTO', PTOACK: 'not counted: Mi Pto was on PTO', ABS: 'not counted: Mi Abs was Absent on the schedule', NITE: 'not counted: due outside Mi Nite’s shift', BEFORE: 'not counted: due outside Mi Amy’s shift', START: 'miss Mi Amy open' });
+    check('... not counted against someone who was OFF, on PTO, Absent on the schedule or off shift', !bad, bad);
+    bad = is({ EOS15: 'miss Mi Amy open', EOS14: 'not counted: Mi Amy’s shift ended before the 15 minutes were over' });
+    check('... nor when the shift ended before the 15 minutes were over', !bad, bad);
+    const hm = (h, m) => A.run(`fmt12(new Date(__at(22,${h},${m})))`), lun = 'not counted: Mi Lun was on Lunch (' + hm(12, 0) + ' – ' + hm(13, 0) + ')', brk = 'not counted: Mi Brk was on Break (' + hm(10, 20) + ' – ' + hm(10, 35) + ')';
+    bad = is({ L1134: 'miss Mi Lun open', L1146: lun, L1230: lun, L1259: lun, L1300: 'miss Mi Lun open', LLATE: lun, B1000: 'miss Mi Brk open', B1010: brk });
+    check('... nor when the person was on Lunch or Break at the ETA or in the 15 minutes after it (from the first minute of the overlap to the last)', !bad, bad);
+    bad = is({ LACK: 'on time 10', NLUN: v.NLUN && /^not counted: Mi Nite was on Lunch/.test(v.NLUN) ? v.NLUN : 'x', NLUN2: 'miss Mi Nite open', ADM: 'miss Mi Adm open' });
+    check('... on time counts also right after Lunch; a night shift\'s Lunch over midnight works; Admin / Coaching / Other do not take a miss away', !bad, bad);
+    bad = is({ NOW: 'not counted: Mi Now was on Lunch (' + hm(12, 0) + ' – not back yet)', NOWB: 'miss Mi Now open', OLD22: 'miss Mi Old open', OLD21: v.OLD21 && /^not counted: Mi Old was on Break/.test(v.OLD21) ? v.OLD21 : 'x' });
+    check('... a Lunch still running counts from the status itself; a Break left on after the shift does not reach into the next day\'s shift', !bad, bad);
+    bad = is({ TR5: 'miss Mi Amy open', TMP: 'miss Mi Poc open', TMPL: 'not counted: Mi Poc was on Lunch (' + hm(12, 0) + ' – ' + hm(13, 0) + ')' });
+    check('... who it counts for is unchanged: the owner at the ETA, or the person the case was temporarily with — whose own Lunch counts then', !bad, bad);
+    const n9 = J(A.run(`JSON.stringify((()=>{const R=perfCompute(__at(14,0),__at(27,23)).rows,g=n=>{const r=R.find(x=>x.n===n)||{};return[r.miss,r.ok,r.open,r.offN||0,r.ackN,r.ackN?Math.round(r.ackMs/r.ackN/6e4):0]};return{amy:g('Mi Amy'),lun:g('Mi Lun'),pto:g('Mi Pto'),brk:g('Mi Brk')}})())`));
+    check('the report\'s numbers follow: misses, on time, still open, not counted, and the minutes waited (the ones acknowledged within the 15 minutes stay in the average)', JSON.stringify(n9) === JSON.stringify({ amy: [8, 3, 4, 5, 2, 15], lun: [2, 1, 2, 4, 0, 0], pto: [0, 0, 0, 2, 0, 0], brk: [1, 0, 1, 1, 0, 0] }), JSON.stringify(n9));   // Amy: also the moved reminders at their new time (one acknowledged on time, three due after the shift)
+    // the screen, the guide, the scorecard and the texts say it
+    A.run("ME={role:'manager',name:'Jeff Bote'};applyMe();RPT.from='2026-12-14';RPT.to='2026-12-27';RPT.account='all';RPT.type='all';RPT.view='perf';openSettings();setTabTo('reports')");
+    const s9 = String(A.els['set-body'].innerHTML), l9 = String(A.run('PERF_LAZY.det()')), txt = h => h.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+    const cnt = J(A.run("JSON.stringify((()=>{const E=perfData().ev;return[E.filter(e=>!e.no).length,E.filter(e=>e.no).length,E.filter(e=>e.off).length]})())"));
+    check('the list says how many count and how many do not, and why; the closed list shows the same two numbers', cnt[0] > 0 && cnt[1] > cnt[2] && txt(s9).includes(`Due misses list (${cnt[0]} · ${cnt[1]} not counted)`) && txt(l9).includes(`Due misses (${cnt[0]} · ${cnt[1]} not counted: ${cnt[2]} off shift (OFF, PTO, after the shift), ${cnt[1] - cnt[2]} on Lunch or Break)`) && txt(l9).includes('Not counted: Mi Lun was on Lunch (') && txt(l9).includes('Not counted: Mi Pto was on PTO.'), [cnt, txt(l9).slice(0, 300)]);
+    check('the rule is written on the report, in the guide and in the score table', txt(s9).includes('Due miss = a reminder nobody acknowledged within 15 minutes after its ETA; not counted when the agent was off shift (OFF, PTO) or on Lunch or Break.') && A.run("PERF_GUIDE.some(g=>g[1]==='Due misses'&&g[2].includes('within 15 minutes after their ETA')&&g[2].includes('Lunch or Break'))") && A.run("[SCW,SCWC].every(W=>W.find(m=>m.k==='ont').d.includes('by 15 minutes after their ETA'))"));
+    // Lunch / Break times: kept when the status changes, here or on another screen
+    const x9 = J(A.run(`JSON.stringify((()=>{AUXL={};const o={name:'Mi Amy',status:'unavailable',reason:'Lunch',reasonAt:1000};const k=6e4;
+      auxEnded(o,{name:'Mi Amy',status:'unavailable',reason:'Lunch',reasonAt:1000},true);const same=Object.keys(AUXL).length;auxEnded(o,{name:'Mi Amy',status:'available',availAt:1000+k-1},true);const wrong=Object.keys(AUXL).length;auxEnded(o,{name:'Mi Amy',status:'available',availAt:1000+k},true);const a=Object.values(AUXL)[0];
+      auxEnded({name:'Mi Brk',status:'unavailable',reason:'Break',reasonAt:2000},{name:'Mi Brk',status:'unavailable',reason:'COD',reasonAt:2000+2*k},true);auxEnded({name:'Mi Adm',status:'unavailable',reason:'Admin',reasonAt:2000},{name:'Mi Adm',status:'available',availAt:2000+2*k},true);auxEnded({name:'Mi Poc',status:'available',availAt:1},{name:'Mi Poc',status:'unavailable',reason:'Lunch',reasonAt:3},true);
+      const n=Object.keys(AUXL).length,b=AUXL[akey('Mi Brk')+'_2000'];STAFF.find(p=>p.name==='Mi Lun').status='unavailable';Object.assign(STAFF.find(p=>p.name==='Mi Lun'),{reason:'Lunch',reasonAt:7000});auxSeen(STAFF.map(p=>p.name==='Mi Lun'?{name:p.name,status:'available',availAt:7000+3*k}:p));return{same,wrong,a,n,b,c:AUXL[akey('Mi Lun')+'_7000']}})())`));
+    check('Lunch and Break: from the moment it is set to the moment the status changes (Available, or put on duty as POC); nothing for other reasons, nor for under a minute (a wrong click)', x9.same === 0 && x9.wrong === 0 && JSON.stringify(x9.a) === JSON.stringify({ n: 'Mi Amy', r: 'Lunch', ts: 1000, b: 61000 }) && x9.n === 2 && x9.b.b === 122000 && x9.b.r === 'Break', x9);
+    check('... another screen sees the end of a Lunch at once, without reading anything', x9.c && x9.c.b === 187000 && x9.c.r === 'Lunch', x9);
+    check('... the status save records it from the newest saved status; the reports read the times of their period; "Download all data" too', htmlSrc.includes("const me=pers(p.name);if(!me)return p;auxEnded(p,me,true);") && htmlSrc.includes("STAFFLOADED=true;auxSeen(l);STAFF=l.map(") && htmlSrc.includes("await auxLoad(since,until||Date.now())}else data=allLocal()") && htmlSrc.includes("auxLoad(perfRange()[0]-21*864e5,perfRange()[1],repRedraw)"));
+    A.run("hide('settings');STAFF=__k9.S;CASES.length=0;__k9.C.forEach(c=>CASES.push(c));AUXL=__k9.A;Object.assign(RPT,__k9.R);PD_CACHE.clear();CIX=null;render()");
+  }
   // ---------- Dec 9: region follows the case from Dec 1; case table; On hold status; reminders acknowledged on time ----------
   {
     const rg = J(A.run(`JSON.stringify((()=>{const M=(y,mo,d,h,mi)=>Date.UTC(y,mo,d,h-8,mi||0);return{
@@ -2999,10 +2908,9 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
       const mk=(id,who,t)=>{const c=mkCase(id,who,{});c.recv=t;c.ts=t;c.credit={n:who,at:t};c.wk={};c.wk[who]=[t+6e4];CASES.push(c)};
       mk('RG-1','Rg Amy',M(-1,15));mk('RG-2','Rg Amy',M(-2,16));mk('RG-3','Rg Amy',M(-1,23));mk('RG-4','Rg Ben',M(-1,9));
       PD_CACHE.clear();CIX=null;const rows=perfData().rows,a=rows.find(r=>r.n==='Rg Amy'),b=rows.find(r=>r.n==='Rg Ben');const sc=scRows(perfData());
-      const out={a:a&&{rg:a.rg,segs:a.segs,nw:a.nw},b:b&&{rg:b.rg},sc:sc.filter(x=>/^Rg /.test(x.r.n)).map(x=>x.r.n+':'+x.r.rg).sort()};
+      const out={a:a&&{rg:a.rg,nw:a.nw},b:b&&{rg:b.rg},sc:sc.filter(x=>/^Rg /.test(x.r.n)).map(x=>x.r.n+':'+x.r.rg).sort()};
       STAFF=keepS;CASES.length=0;keepC.forEach(c=>CASES.push(c));PD_CACHE.clear();CIX=null;return out})())`));
-    check('reports (Dec 9): an agent on an APJ shift working cases received at EMEA / AMS times — the work counts for the case\'s region', pr.a && pr.a.segs.some(g => g.rg === 'EMEA' && g.p === 2) && pr.a.segs.some(g => g.rg === 'AMS' && g.p === 1) && !pr.a.segs.some(g => g.rg === 'APJ') && pr.a.nw === 3, JSON.stringify(pr));
-    check('... the scorecard lists the agent under the region most of their cases came from (EMEA), compared with each region\'s average by the cases they worked', pr.a && pr.a.rg === 'EMEA' && pr.b && pr.b.rg === 'APJ' && JSON.stringify(pr.sc) === JSON.stringify(['Rg Amy:EMEA', 'Rg Ben:APJ']), JSON.stringify(pr));
+        check('all-data Excel (Dec 9): an agent on an APJ shift is listed with the region most of their cases came from (EMEA)', pr.a && pr.a.nw === 3 && pr.a.rg === 'EMEA' && pr.b && pr.b.rg === 'APJ' && JSON.stringify(pr.sc) === JSON.stringify(['Rg Amy:EMEA', 'Rg Ben:APJ']), JSON.stringify(pr));
     check('... weekly trends follow the agent (one row per agent, not per region)', htmlSrc.includes("m[r.n]=rec?prodOf(r)/rec:null;") && htmlSrc.includes("rows.forEach(x=>{x.trend=wk.map(m=>m[x.r.n])});"));
     // case table
     check('case table (Dec 9): Maintenance Window is the first column; no Checklist or Reminders columns', htmlSrc.includes('<th class="px-4 py-3 font-bold nw">Maintenance Window</th><th class="px-4 py-3 font-bold nw">Account Name</th><th class="px-4 py-3 font-bold nw">Priority &amp; SLA</th><th class="px-4 py-3 font-bold nw">Case Number</th><th class="px-4 py-3 font-bold">Status</th><th class="px-4 py-3 font-bold">Owner</th><th class="px-4 py-3 font-bold nw">Next Reminder</th></tr></thead>') && !htmlSrc.includes('<th class="px-4 py-3 font-bold">Checklist</th>') && !htmlSrc.includes('<th class="px-4 py-3 font-bold">Reminders</th>'));
@@ -3030,7 +2938,7 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
       logc(c,'Reminder ETA reached','System','Call C · 15-minute warning',{id:'due_OT-1_i3_'+a3+'_pre',ts:a3-15*6e4,nosave:true});logc(c,'Reminder completed','Ot Amy','Call C — called the site',{ts:a3-5*6e4,nosave:true});
       logc(c,'Reminder ETA reached','System','Call D · 15-minute warning',{id:'due_OT-1_i4_'+a4+'_pre',ts:a4-15*6e4,nosave:true});logc(c,'Reminder ETA reached','System','Call D · ETA reached',{id:'due_OT-1_i4_'+a4+'_eta',ts:a4,nosave:true});logc(c,'Reminder completed','Ot Amy','Call D — late',{ts:a4+10*6e4,nosave:true});
       const keep=CASES.slice();CASES.length=0;CASES.push(c);RID++;const L=onTimeAcks(n-24*H,n);CASES.length=0;keep.forEach(x=>CASES.push(x));RID++;return L.map(e=>e.iid+':'+e.own+':'+(e.ack<=e.T)).sort()})())`));
-    check('reminders acknowledged on time (Dec 9) = acknowledged at or before the ETA: the current reminder and earlier ones of the item (not those that reached the ETA first)', JSON.stringify(ot) === JSON.stringify(['i1:Ot Amy:true', 'i3:Ot Amy:true']), JSON.stringify(ot));
+    check('reminders acknowledged on time (Dec 9) = acknowledged at or before the ETA — the current reminder and earlier ones of the item — or, Dec 29, up to 15 minutes after it (10 minutes: on time; 30 minutes: not)', JSON.stringify(ot) === JSON.stringify(['i1:Ot Amy:true', 'i3:Ot Amy:true', 'i4:Ot Amy:false']), JSON.stringify(ot));
     check('... the all-data Excel shows them instead of the due-miss count (Summary, Performance by Region, Agent Full Numbers, own sheet); Dec 10: the scorecard rates them too', htmlSrc.includes("['Acknowledged on time',tot.ok,'#7FBA00']") && htmlSrc.includes("'SLA met rate','Reminders acknowledged on time','Productivity (updated cases)']") && htmlSrc.includes("'Cases closed','Reminders acknowledged on time','Average time to acknowledge'") && htmlSrc.includes("xlTable(wb,sub,'Reminders On Time',") && htmlSrc.includes("{k:'ont',l:'Reminders acknowledged on time',w:25,"));   // Dec 10: the scorecard uses them too
   }
 
@@ -3088,19 +2996,101 @@ let A; const setv = (id, v) => { A.ctx.document.getElementById(id).value = v; };
       PEND.delete('SV-1');CASES.length=0;keep.forEach(x=>CASES.push(x));REAL.cases=kr;delete APPLIED['SV-1'];delete SRVN['SV-1'];delete REALRAW['SV-1'];return out})())`));
     check('a change made while the first save is waiting keeps the server copy as its base, so it is sent (before: it looked saved and was lost)', r.local === 'Somebody Else' && r.base !== 'Somebody Else' && r.srv !== 'Somebody Else', r);
   }
+  // ---------- Dec 27: the base sent along is the copy the list was built on (an alarm on an item somebody had just added was lost) ----------
+  {
+    const r = J(A.run(`JSON.stringify((()=>{const q=dbq,db=DBON,sm=SIMON,kr=REAL.cases,keep=CASES.slice(),sent=[],w0=wq;wq=(k,fn)=>{fn()};SIMON=false;DBON=true;dbq={doc:p=>({update:d=>{sent.push(JSON.parse(JSON.stringify(d)));return Promise.resolve()},set:d=>Promise.resolve()}),collection:q.collection};
+      const c=mkCase('MB-1','Kenjie Locsin',{});c.items=[{id:'a',text:'A',done:false,rem:null}];CASES.push(c);REALRAW['MB-1']=JSON.parse(JSON.stringify(fullDoc(c)));APPLIED['MB-1']=pickF(c);const s=pickF(c);s.items=[{id:'a',text:'A',done:false,rem:null},{id:'x',text:'Added by Ben',done:false,rem:null}];SRVN['MB-1']=s;   // Ben's item arrived while this screen was saving
+      c.items[0].done=true;saveNow('MB-1',c);wq=w0;const p=sent[0]||{};delete REALRAW['MB-1'];delete APPLIED['MB-1'];delete SRVN['MB-1'];delete INFL['MB-1'];PEND.delete('MB-1');CASES.length=0;keep.forEach(x=>CASES.push(x));REAL.cases=kr;dbq=q;DBON=db;SIMON=sm;
+      const n=mergeById([],[{id:'x',text:'T',done:true,rem:{at:9}}],[{id:'x',text:'T2',done:false,rem:null}])[0];
+      return {items:(p.items||[]).map(x=>x.id+(x.done?'+':'')).join(),base:((p.__mb||{}).items||[]).map(x=>x.id+(x.done?'+':'')).join(),n}})())`));
+    check('a list with an item another screen has just added is sent with that item in its base, so the item\'s new alarm or tick is not undone', r.items === 'a+,x' && r.base === 'a,x', JSON.stringify(r));
+    check('... and an item saved a moment ago keeps what it has got meanwhile', r.n.done === true && r.n.rem && r.n.rem.at === 9 && r.n.text === 'T2', JSON.stringify(r.n));
+  }
   // ---------- only one screen deals the automatic hand-overs at a time ----------
   {
     const B = client({ role: 'manager', name: 'June John Cruz' });
+    // the other simulated screens stand aside meanwhile (any of them may take the lease in the same moment, as in real use)
+    const aside = (l, on) => l.forEach(x => x.run('window.__petCacheOnly=' + on)); aside(CLIENTS.filter(x => x !== A), true);
     await B.run('initDb()'); await sleep(2500);
     A.run("DBON=!!dbq;SIMON=false;LEASE={id:'',until:0};LEASE_T=0");
     check('a screen does not deal hand-overs the moment it takes the lease', A.run('eosLeader()') === false);
     await sleep(2800);
     check('then it is the one screen that deals them', A.run('eosLeader()') === true);
-    await sleep(1500);
+    aside([B], false); await sleep(1500);
     check('another open screen leaves it alone while the lease is held', B.run('LEASE.id') === A.run('MYID') && B.run('eosLeader()') === false);
     A.run("LEASE.until=0;LEASE_T=Date.now()+1e9");   // A closes: its lease runs out
     B.run("LEASE.until=Date.now()-1;LEASE_T=0"); B.run('eosLeader()'); await sleep(2800);
     check('when that screen closes another one takes over', B.run('eosLeader()') === true);
+    aside(CLIENTS, false);
+  }
+  // ---------- Dec 23 fix: absences shown as Present (the attendance start moved to this month) ----------
+  {
+    const r = J(A.run(`JSON.stringify((()=>{const sv=STAFF,since=ATT_SINCE,ga=GOT.attcfg,gatt=GOT.att,gh=GOT.atth,db=DBON,h0=ATT_HIST,l0=ATT_LIVE,a0=ATT,q=dbq,sets=[];
+      const ag={name:'Gm Abby',role:'Support',start:'09:00',end:'18:00',days:[1,1,1,1,1,1,1]};STAFF=STAFF.concat([ag]);STAFF.forEach(p=>{if(!p.sch)p.sch=mkSch(p)});ensureMgrs(STAFF);
+      const now=Date.now(),W=wall(now),D=new Date(W.getFullYear(),W.getMonth(),W.getDate()-1),k=dkey(D),sl=slotOf(pers('Gm Abby'),D);
+      const st=unwall(new Date(D.getFullYear(),D.getMonth(),D.getDate(),Math.floor(sl.a/60),sl.a%60)),en=st+((sl.b-sl.a+1440)%1440)*6e4;
+      const first=Math.max(now-36*864e5,Date.UTC(2026,10,17,2));ATT_TAG0=0;   // tracking really started last month (its first record; Nov 17, 2026 at the earliest)
+      dbq={doc:p=>({set:d=>{sets.push([p,d]);return Promise.resolve()}}),collection:q.collection};DBON=true;GOT.att=1;GOT.atth=1;GOT.attcfg=1;
+      ATT_HIST={old:{n:'Gm Abby',d:'x',in:first,ts:first}};ATT_LIVE={};ATT_LIVE[attId('Gm Abby',k)]={n:'Gm Abby',d:k,st,en,in:null,absent:true,ts:en+60000};ATT=attMerge(ATT_LIVE);
+      ATT_SINCE=ATT_SINCE_DB=now-3600e3;ATT_SINCE_FIXED=0;ATT_BAD=0;ATT_GAP=null;   // a screen saved "now" as the start: this month became the grace month
+      const before=attOf('Gm Abby',st-3600e3,now).list.map(x=>x.st).join('|'),gridBefore=autoAbsent(pers('Gm Abby'),k);
+      GOT.atth=0;attSinceFix();const early=sets.length;GOT.atth=1;attSinceFix();const after=attOf('Gm Abby',st-3600e3,now).list.map(x=>x.st).join('|'),gridAfter=autoAbsent(pers('Gm Abby'),k),gap=ATT_GAP,save1=sets.slice();attSinceFix();const again=sets.length;
+      const sinceAfter=ATT_SINCE;ATT_SINCE=0;attSinceInit(now);const init=ATT_SINCE;
+      
+      // the oldest records were deleted and the start was saved as "now" again: the Absent mark alone proves this month was tracked
+      ATT_HIST={};ATT=attMerge(ATT_LIVE);ATT_SINCE=now-3600e3;attSinceFix();const tagOnly=attOf('Gm Abby',st-3600e3,now).list.map(x=>x.st).join('|'),clamp=(ATT_HIST={bad:{n:'x',d:'y',in:5,ts:now-400*864e5}},ATT=attMerge(ATT_LIVE),attSinceFix(),ATT_SINCE);
+      STAFF=sv;ATT_SINCE=since;ATT_SINCE_DB=0;ATT_SINCE_FIXED=0;ATT_BAD=0;ATT_GAP=null;GOT.attcfg=ga;GOT.att=gatt;GOT.atth=gh;DBON=db;ATT_HIST=h0;ATT_LIVE=l0;ATT=a0;dbq=q;attMinTs();try{PD_CACHE.clear()}catch(e){}
+      return{before,after,gridBefore,gridAfter,sinceAfter,first,sets,init,tagOnly,clamp,early,gap,save1,again,tag:en+60000,now}})())`));
+    check('Dec 23 (attendance): with the start moved to this month a tagged absence showed as Present (first month), not Absent on the schedule (the bug)', /Present \(first month\)/.test(r.before) && r.gridBefore === false, r);
+    check('... the start is put back to the oldest attendance record: the absence shows as Absent in Attendance details and on the schedule', r.sinceAfter === r.first && /^Absent$|\|Absent$|^Absent\|/.test(r.after) && !/first month/.test(r.after) && r.gridAfter === true, r);
+    check('... and the corrected start is saved once, when every record is loaded, with the days no shift was tagged (last tag until now)', r.early === 0 && r.save1.length === 1 && r.again === 1 && r.save1[0][0] === 'config/att' && r.save1[0][1].since === r.first && r.gap[0] === r.tag && Math.abs(r.gap[1] - r.now) < 60000 && String(r.save1[0][1].gap) === String(r.gap), [r.early, r.save1, r.gap]);
+    check('... a screen that cannot read the start uses the oldest record, not "now"', r.init === r.first);
+    check('... with the oldest records deleted too, an Absent mark alone proves its month was tracked: it still shows as Absent', /Absent/.test(r.tagOnly) && !/first month/.test(r.tagOnly), r.tagOnly);
+    check('... a record with an impossible date cannot move the start before attendance existed (Nov 17, 2026)', r.clamp === Date.UTC(2026, 10, 16, 16), r.clamp);
+    // the schedule shows exactly the absences Attendance details lists
+    const g = J(A.run(`JSON.stringify((()=>{const sv=STAFF,since=ATT_SINCE,gatt=GOT.att,gh=GOT.atth,db=DBON,h0=ATT_HIST,l0=ATT_LIVE,a0=ATT,q=dbq,me=ME,fx=ATTFIX,al=ALIAS_DB,ss=saveStaff,sets=[];saveStaff=()=>{};
+      const ag=n=>({name:n,role:'Support',start:'00:00',end:'09:00',days:[1,1,1,1,1,1,1]}),N=['Gr Tag','Gr Miss','Gr Fixed','Gr Pto','Gr In','Gr Two Names','GR CASE','Gr Hand','Gr Text'];ATT_GAP=null;STAFF=STAFF.concat(N.map(ag));STAFF.forEach(p=>{if(!p.sch)p.sch=mkSch(p)});ensureMgrs(STAFF);
+      const now=Date.now(),W=wall(now),D=new Date(W.getFullYear(),W.getMonth(),W.getDate()-1),k=dkey(D),st=unwall(D),en=st+9*36e5,rec=(n,o)=>Object.assign({n,d:k,st,en,ts:en+60000},o),L={};
+      dbq={doc:p=>({set:d=>{sets.push([p,d]);return Promise.resolve()},update:d=>{sets.push([p,d]);return Promise.resolve()}}),collection:q.collection};DBON=true;GOT.att=1;GOT.atth=1;ATT_SINCE=now-70*864e5;ME={role:'manager',name:'Jeff Bote'};
+      ['Gr Tag','Gr Fixed','Gr Pto'].forEach(n=>{L[attId(n,k)]=rec(n,{in:null,absent:true})});L[attId('Gr In',k)]=rec('Gr In',{in:st+60000});
+      L['Gr_Twonames_'+k]=rec('Gr Twonames',{in:st+120000});L[attId('Gr Two Names',k)]=rec('Gr Two Names',{in:null,absent:true});L['Gr_Case_'+k]=rec('Gr Case',{in:st+180000});L[attId('Gr Hand',k)]=attNorm(rec('Gr Hand',{in:null,absent:'false'}));L[attId('Gr Text',k)]=attNorm(rec('Gr Text',{in:'00:20',absent:true}));
+      ATT_HIST={};ATT_LIVE=L;ATT=attMerge(L);pers('Gr Pto').msch={[k]:'PTO'};attFixSet({marks:{[attId('Gr Fixed',k)]:{st:'present',by:'Jeff Bote',ts:1}}});
+      const grid=()=>{const o={};N.forEach(n=>{const p=pers(n);o[n]=attAbsDays(p,[D]).has(k)?'Absent':schedVal(p,D)});return o},list=()=>{const o={};N.forEach(n=>{o[n]=attOf(n,st,st+864e5-1).list.map(x=>x.st).join('|')});return o};
+      const g0=grid(),l0b=list(),nr=()=>N.filter(n=>attOf(n,st,st+864e5-1).nr.some(x=>x.k===k)),nr0=nr();
+      // no record at all: Absent again when the check cannot have run (the days it was stopped; nobody had PAT open; the shift ended less than 12 h ago)
+      ATT_GAP=[en-1000,now];const gapA=attOf('Gr Miss',st,st+864e5-1).list.map(x=>x.st).join('|');ATT_GAP=[en+3600e3,now];const gapB=nr();ATT_GAP=null;
+      const keepA=ATT;ATT={x:{n:'z',d:'z',in:1,ts:en-3600e3},y:{n:'z',d:'y',in:1,ts:en+13*36e5}};const alone=attOf('Gr Miss',st,st+864e5-1).list.map(x=>x.st).join('|');ATT={y:{n:'z',d:'y',in:1,ts:en+13*36e5}};ATT_GAP=[en-1000,now];const none=attOf('Gr Miss',st,st+864e5-1).list.length;ATT_GAP=null;ATT=keepA;const fresh=attNoRec('Gr Miss',k,st,en,en+11*36e5);
+      RPT.from=RPT.to=k;const nrh=attNrHtml();ATT_GAP=[en-1000,now];SCH_M=k.slice(0,7);const html=shiftTab(),cells=(html.match(/value="Absent"/g)||[]).length;
+      // a manager types the shift back over an automatic Absent: a correction
+      const i=STAFF.findIndex(p=>p.name==='Gr Tag');sSetD(i,k,'00:00-09:00');const g1=grid(),fixed=ATTFIX.marks[attId('Gr Tag',k)]||null;
+      ME={role:'agent',name:'Gr In',coord:true};const j=STAFF.findIndex(p=>p.name==='Gr Miss');sSetD(j,k,'00:00-09:00');const g2=grid();
+      STAFF=sv;ATT_SINCE=since;GOT.att=gatt;GOT.atth=gh;DBON=db;ATT_HIST=h0;ATT_LIVE=l0;ATT=a0;dbq=q;ME=me;ATTFIX=fx;saveStaff=ss;SCH_M='';ATT_GAP=null;attMinTs();try{PD_CACHE.clear()}catch(e){}hide('settings');
+      return{g0,l:l0b,cells,g1,fixed,g2,saved:sets,nr0,gapA,gapB,alone,none,fresh,nrh,id:attId('Gr Tag',k)}})())`));
+    check('Dec 23: the Shift Schedule shows as Absent exactly what Attendance details lists: an Absent tag that was neither corrected nor deleted', g.g0['Gr Tag'] === 'Absent' && g.l['Gr Tag'] === 'Absent' && g.cells >= 2, g);
+    check('... a tag deleted in the database (no record left) is not Absent any more: not on the schedule, not counted, named under the list', g.g0['Gr Miss'] === '00:00-09:00' && g.l['Gr Miss'] === '' && String(g.nr0) === 'Gr Miss' && /\d+ shifts? with no log-in and no attendance record \(not counted\)/.test(g.nrh) && /Gr Miss/.test(g.nrh) && /Mark absent/.test(g.nrh), [g.g0, g.nr0, g.nrh]);
+    check('... no record still means Absent when that shift was never checked: the days the check was stopped, nobody had PAT open, or it ended less than 12 h ago; never for days without a record of anybody', g.gapA === 'Absent' && String(g.gapB) === 'Gr Miss' && g.alone === 'Absent' && g.none === 0 && g.fresh === false, [g.gapA, g.gapB, g.alone, g.none, g.fresh]);
+    check('... a tag taken off by hand in the database is Present (corrected); a log-in time typed there as text counts', g.l['Gr Hand'] === 'Present (corrected)' && g.g0['Gr Hand'] === '00:00-09:00' && g.l['Gr Text'] === 'Late', g.l);
+    check('... a mark corrected by a manager, a day changed to PTO and a real log-in are not shown as Absent', g.g0['Gr Fixed'] === '00:00-09:00' && g.g0['Gr Pto'] === 'PTO' && g.g0['Gr In'] === '00:00-09:00' && g.l['Gr Pto'] === '', g);
+    check('... a log-in saved under another spelling of the name counts (upper / lower case, spaces)', g.g0['GR CASE'] === '00:00-09:00' && g.l['GR CASE'] === 'On time' && g.l['Gr Two Names'] === 'On time', g.l);
+    check('... a manager who types the shift back over an automatic Absent corrects it (saved like Mark present); a POC cannot', g.g1['Gr Tag'] === '00:00-09:00' && g.fixed && g.fixed.st === 'present' && g.g2['Gr Miss'] === 'Absent', g);
+    check('... only that one correction is sent, not the whole list (a page with an old copy used to wipe newer corrections)', g.saved.some(x => x[0] === 'config/attfix' && !x[1].marks && Object.keys(x[1].__marks).join() === g.id && x[1].__marks[g.id].st === 'present'), g.saved);
+    check('... the Attendance list shows every row of the month (it stopped at 400) and says when older days are still loading', htmlSrc.includes('al.slice(0,3000).map(x=>`<tr>${td(x.k') && htmlSrc.includes('are still loading from the database. This list completes itself.'));
+  }
+  // ---------- Dec 23: a value put back before the first save was answered ----------
+  {
+    const r = J(await A.run(`(async()=>{const q=dbq,db=DBON,kc=CASES.slice(),kr=REAL.cases.slice(),sent=[],wait=[];DBON=true;
+      const c=mkCase('IF-1','Queue',{});c.sev='Sev 2';c.items=[{id:'a',text:'A',done:false}];normCase(c);CASES.push(c);REAL.cases.push(c);REALRAW['IF-1']=JSON.parse(JSON.stringify(fullDoc(c)));APPLIED['IF-1']=pickF(c);SRVN['IF-1']=pickF(c);delete INFL['IF-1'];
+      dbq={doc:p=>({update:d=>{sent.push(JSON.parse(JSON.stringify(d)));return new Promise(r=>wait.push(r))},get:q.doc(p).get}),collection:q.collection};
+      const tick=()=>new Promise(r=>setTimeout(r,5)),go=()=>{PEND.add('IF-1');saveNow('IF-1',c)};
+      c.sev='Sev 1';c.items[0].done=true;go();await tick();                       // changed: the save is on its way
+      c.sev='Sev 2';c.items[0].done=false;go();await tick();                      // put back before the answer came
+      const one=sent.length;wait.shift()();await tick();const two=sent.length;    // the first answer: now the second save goes out
+      wait.shift()();await tick();go();await tick();const three=sent.length;      // nothing new: nothing is sent again
+      c.sev='Sev 3';go();await tick();const four=sent.length,last=sent[sent.length-1];wait.shift()();await tick();
+      DBON=db;dbq=q;PEND.delete('IF-1');CASES.length=0;kc.forEach(x=>CASES.push(x));REAL.cases=kr;['APPLIED','SRVN','INFL'].forEach(k=>delete eval(k)['IF-1']);delete REALRAW['IF-1'];
+      return JSON.stringify({one,two,three,four,a:sent[0],b:sent[1],last})})()`));
+    check('Dec 23: a value put back within a second (severity, an item unticked, an escalation entry undone) is saved too; it used to come back', r.one === 1 && r.two === 2 && r.a.sev === 'Sev 1' && r.a.items[0].done === true && r.b.sev === 'Sev 2' && r.b.items[0].done === false && r.b.__mb.items[0].done === true, r);
+    check('... and a value that was already sent is not sent again, only the next change', r.three === 2 && r.four === 3 && r.last.sev === 'Sev 3' && !r.last.items, r);
   }
   console.log(FAILS ? 'RESULT: FAIL (' + FAILS + ')' : 'RESULT: PASS'); py.kill(); process.exit(FAILS ? 1 : 0);
 })().catch(e => { console.error('ERROR', e); py.kill(); process.exit(2); });

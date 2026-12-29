@@ -14,7 +14,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     PD_CACHE.clear(); CIX = null; render() });
   await A.evaluate(() => { RPT.view = 'perf'; openSettings(); setTabTo('reports') }); await sleep(800);
   const s0 = await A.evaluate(() => { const b = document.getElementById('set-body'); return { html: b.innerHTML.length, att: b.querySelector('[data-lazy="att"]').innerHTML.length, prod: b.querySelector('[data-lazy="prod"]').innerHTML.length, det: b.querySelector('[data-lazy="det"]').innerHTML.length, sums: [...b.querySelectorAll('details > summary')].map(x => x.textContent.trim()).filter(t => /Attendance|Full numbers|Due misses list/.test(t)) } });
-  check('the view opens with the three lists collapsed and not built yet (their counts still shown)', s0.att === 0 && s0.prod === 0 && s0.det === 0 && s0.sums.length === 3 && /Due misses list \(\d+\)/.test(s0.sums[2]), s0);
+  check('the view opens with the three lists collapsed and not built yet (their counts still shown)', s0.att === 0 && s0.prod === 0 && s0.det === 0 && s0.sums.length === 3 && /Due misses list \(\d+( · \d+ not counted)?\)/.test(s0.sums[2]), s0);
   for (const k of ['att', 'prod', 'det']) await A.evaluate(k => { const d = document.querySelector('[data-lazy="' + k + '"]').closest('details'); d.querySelector('summary').click() }, k);
   await sleep(500);
   const s1 = await A.evaluate(() => { const b = document.getElementById('set-body'), t = k => b.querySelector('[data-lazy="' + k + '"]').innerHTML; return { att: t('att').includes('Scheduled shift'), prod: t('prod').includes('Old cases (hand-over / balanced)') && t('prod').includes('PS-') === false && t('prod').includes('exportPerf()'), det: t('det').includes('Counted for') && t('det').includes('PS-') } });

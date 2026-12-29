@@ -24,8 +24,9 @@ def test_the_selector_and_its_rate_card_come_at_the_end_of_the_page():
     i_app, i_rc, i_code = page.index("app()"), page.index('id="vs-rc"'), page.index('id="vs-code"')
     assert i_app < i_rc < i_code < page.index("</body>")            # after the app's own script: the app starts first
     assert "root.RC=" in page and "window.__vsReal=vsOpen" in page
-    body = page[page.index('id="vs-code">'):page.rindex("</script>")]
-    assert "</script" not in body[len('id="vs-code">'):]
+    i_esc = page.index('</script><script id="ve-code">')             # Dec 23: Vendor Escalation's code right after it
+    assert "</script" not in page[i_code + len('id="vs-code">'):i_esc]
+    assert "</script" not in page[i_esc + len('</script><script id="ve-code">'):page.rindex("</script>")]
 
 
 def test_ecb_rates_are_turned_into_usd_per_unit():
@@ -65,7 +66,7 @@ def test_saved_sites_are_not_sent_with_every_page():
 
 def test_the_case_keeps_the_vendor_and_the_site():
     html = (ROOT / "web" / "pet_station.html").read_text(encoding="utf-8")
-    assert "'tmp','slaNa','vendor','site']" in html and "CXD={vendor:null,site:null," in html
+    assert "'tmp','slaNa','vendor','site','esc']" in html and "CXD={vendor:null,site:null,esc:null," in html
     assert "window.__petVendor" in (ROOT / "web" / "shim.js").read_text(encoding="utf-8")
 
 

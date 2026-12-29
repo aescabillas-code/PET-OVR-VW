@@ -74,8 +74,8 @@ window.ExcelJS={Workbook:function(){const wb={sheets:[],addWorksheet(n){const w=
   const AT = res.sheets['Agent Attendance'].g;
   check('Agent Attendance: name, date, logged-in time, status (Present / Late / Absent) only', JSON.stringify([1, 2, 3, 4].map(c => AT['4:' + c])) === JSON.stringify(['Name', 'Date', 'Logged-in time', 'Status']) && Object.values(AT).every(v => typeof v !== 'string' || !/^(On time|Absent \(schedule\))$/.test(v)));
   const FN = res.sheets['Agent Full Numbers'].g;
-  check('Agent Full Numbers: the full numbers per agent, month by month', FN['4:1'] === 'Month' && FN['4:3'] === 'Agent' && FN['4:8'] === 'Productivity (updated cases)' && FN['4:9'] === 'Follow-through');
-  check('Agent Full Numbers (Dec 9): reminders acknowledged on time instead of due misses', FN['4:16'] === 'Reminders acknowledged on time', FN['4:16']);
+  check('Agent Full Numbers: the full numbers per agent, month by month (Dec 29: without a Region column)', FN['4:1'] === 'Month' && FN['4:2'] === 'Agent' && FN['4:7'] === 'Productivity (updated cases)' && FN['4:8'] === 'Follow-through');
+  check('Agent Full Numbers (Dec 9): reminders acknowledged on time instead of due misses', FN['4:15'] === 'Reminders acknowledged on time', FN['4:15']);
   const OTS = res.sheets['Reminders On Time'].g;
   check('Reminders On Time (Dec 9): every reminder acknowledged at or before its ETA, who it counts for', OTS['4:1'] === 'ETA (due date and time)' && OTS['4:8'] === 'Counted for' && OTS['4:12'] === 'Acknowledged before the ETA by' && Object.values(OTS).includes('XA-3') && !Object.values(OTS).includes('XA-5'), [OTS['4:1'], OTS['4:8'], OTS['4:12']]);
   { // Dec 9: click a number in Performance by Region → the cases behind it in Details (and back)
@@ -92,7 +92,13 @@ window.ExcelJS={Workbook:function(){const wb={sheets:[],addWorksheet(n){const w=
   const DM = res.sheets['Due Misses Report'].g;
   check('Due Misses Report: who it counts for and why', DM['4:8'] === 'Counted for' && DM['4:10'] === 'Why it counts for them');
   const MS = res.sheets['Monthly Scorecard'].g;
-  check('Monthly Scorecard: running month first ("month to date")', MS['4:5'] === 'Score (1–5)' && Object.values(MS).some(v => /\(month to date\)$/.test(String(v))));
+  check('Monthly Scorecard: running month first ("month to date"); Dec 29: without a Region column', MS['4:2'] === 'Name' && MS['4:4'] === 'Score (1–5)' && Object.values(MS).some(v => /\(month to date\)$/.test(String(v))));
+  { const col = (g, r) => Object.keys(g).filter(k => +k.split(':')[0] === r).length, bad = [];   // Dec 29: the two agent tabs have no region (like the report and the scorecard); the region of a CASE stays in the other tabs
+    for (const [n, g, w] of [['Agent Full Numbers', FN, 20], ['Monthly Scorecard', MS, 9]]) { const rows = [...new Set(Object.keys(g).map(k => +k.split(':')[0]))].filter(r => r >= 4); if (rows.length < 3 || rows.some(r => col(g, r) !== w) || Object.values(g).some(v => /^(Region|APJ|EMEA|AMS|Unassigned)$/.test(String(v)))) bad.push([n, rows.map(r => col(g, r))]) }
+    check('... no region in Agent Full Numbers and Monthly Scorecard, and every row is as wide as the headings', !bad.length, bad);
+    const st = await A.evaluate(() => { const wb = window.__xl.books[window.__xl.books.length - 1], s = wb.sheets.find(x => x.name === 'Monthly Scorecard'); return Object.keys(s.rows).map(Number).filter(r => r > 4).map(r => { const c = s.rows[r].cells; return [c[5].value, ((c[5].fill || {}).fgColor || {}).argb, !!(c[6].alignment || {}).wrapText] }) }), C = { Exceeds: 'FFA7F3D0', 'On track': 'FFD1FAE5', Watch: 'FFFEF3C7', 'Below target': 'FFFDE8EC' };
+    check('... the coloured cell is the Status, the KPI texts wrap', st.length > 0 && st.every(([v, f, w]) => f === (C[v] || 'FFE5E7EB') && w), st.slice(0, 4));
+    check('... the region of the case stays in All Cases, Reminders On Time, Due Misses Report', Object.values(AC).includes('Region (received by)') && OTS['4:9'] === 'Region' && DM['4:9'] === 'Region' && ['APJ', 'EMEA', 'AMS'].some(r => Object.values(AC).includes(r)), [OTS['4:9'], DM['4:9']]); }
   check('every data sheet has filter buttons', ['All Cases', 'Case History', 'SLA Report', 'Agent Full Numbers', 'Monthly Scorecard'].every(n => res.sheets[n].af));
   // quick exports are Excel now
   await A.evaluate(async () => { await exportReport('cases'); await exportReport('actions'); await exportReport('checklist') });

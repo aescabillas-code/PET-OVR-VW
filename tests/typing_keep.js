@@ -25,12 +25,23 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   await p.evaluate(() => { document.getElementById('new-in').focus(); });
   await p.keyboard.type('Check cable'); await p.keyboard.press('Enter'); await p.waitForTimeout(150);
   ok(await p.evaluate(() => document.getElementById('new-in').value) === '', 'a submitted entry (Enter) is not put back after the redraw');
-  // Nov 19: data arriving from the database does not redraw the open case under the person typing
-  await p.click('#cd-model'); await p.keyboard.type('X');
-  const same = await p.evaluate(() => { const e = document.getElementById('cd-model'); e.__mark = 1; caseRedraw(); return document.getElementById('cd-model').__mark === 1 && CRD_PEND === true; });
-  ok(same, 'an update from the database waits while someone types in the case (no redraw under the cursor)');
-  await p.click('#case-body'); await p.waitForTimeout(150);
-  ok(await p.evaluate(() => CRD_PEND === false && document.getElementById('cd-model').__mark !== 1), 'the case is brought up to date as soon as the field is left');
+  // Dec 27: a change from another screen shows in the open case at once, also while someone types in it: the field in use, its text
+  // and the cursor are not touched (before: the case waited until the field was left)
+  await p.evaluate(() => { const c = getCase('PET-9'); c.items.push({ id: 'far1', text: 'Added by a colleague', done: false, rem: null, by: 'Someone', at: Date.now() }); });
+  await p.click('#cd-model'); await p.keyboard.press('Home'); await p.keyboard.type('X');
+  const live = await p.evaluate(() => { const e = document.getElementById('cd-model'); e.__mark = 1; const before = document.querySelectorAll('#case-body .ci-row').length; const c = getCase('PET-9'); c.items.push({ id: 'far2', text: 'Second one from a colleague', done: false, rem: null, by: 'Someone', at: Date.now() }); c.pOrd = Date.UTC(2026, 11, 20, 3, 0); caseRedraw(); const n = document.getElementById('cd-model'); return { same: n.__mark === 1, focus: document.activeElement === n, v: n.value, at: n.selectionStart, rows: document.querySelectorAll('#case-body .ci-row').length - before, has: document.getElementById('case-body').textContent.includes('Second one from a colleague'), date: (document.getElementById('cd-pOrd-btn') || {}).textContent }; });
+  ok(live.same && live.focus && live.v[0] === 'X' && live.at === 1 && live.has && live.rows >= 1, 'an update from another screen shows at once while someone types; field, text and cursor stay ' + JSON.stringify(live));
+  ok(/2026/.test(live.date || ''), 'a date set on another screen shows in the open case (it kept the older date until the case was opened again) ' + live.date);
+  await p.keyboard.type('Y');
+  ok((await p.evaluate(() => document.getElementById('cd-model').value)).startsWith('XY'), 'typing goes on in the same place');
+  // a tick lands on the item that was clicked, also when a colleague's item arrives between press and release
+  const cb = p.locator('#case-body .ci-row:has-text("Second one from a colleague") input[type=checkbox]'); await cb.scrollIntoViewIfNeeded(); const box = await cb.boundingBox();
+  await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await p.mouse.down();
+  await p.evaluate(() => { const c = getCase('PET-9'); c.items.splice(c.items.length, 0, { id: 'far3', text: 'Third one', done: false, rem: null, by: 'Someone', at: Date.now() }); caseRedraw(); });
+  await p.mouse.up(); await p.waitForTimeout(120);
+  ok(await p.evaluate(() => getCase('PET-9').items.filter(i => i.done && !i.req).map(i => i.id).join()) === 'far2', 'a click counts although the case was redrawn while the button was down, for the item that was clicked');
+  await p.evaluate(() => { toggleItem('PET-9', 'far2'); getCase('PET-9').items.reverse(); toggleItem('PET-9', 'far1'); });
+  ok(await p.evaluate(() => getCase('PET-9').items.filter(i => i.done && !i.req).map(i => i.id).join()) === 'far1', 'a tick goes by the item, not by its place in the list');
   ok(!errs.length, 'no browser errors ' + errs.join(' | '));
   await b.close();
   console.log(fails ? 'RESULT: FAIL (' + fails + ')' : 'RESULT: PASS'); process.exit(fails ? 1 : 0);

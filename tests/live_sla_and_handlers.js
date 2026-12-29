@@ -28,7 +28,7 @@ const { chromium } = require('playwright'); const sleep = ms => new Promise(r =>
   let w = -1; for (let i = 0; i < 40; i++) { if (await B.evaluate(() => (getCase('SLA-LIVE-1') || {}).slaT === '4H')) { w = i * 250; break } await sleep(250) }
   check('the other screen gets the case with its SLA within seconds', w >= 0, w);
   // case window: SLA select, no delete button on checklist rows, no Change reminder in Acknowledge
-  await A.evaluate(() => { openCaseModal('SLA-LIVE-1'); const c = getCase('SLA-LIVE-1'); c.items.push({ id: 'xit1', text: 'Call the store', done: false, rem: { at: Date.now() + 3600000, text: 'Call the store', by: 'Jeff Bote', setAt: Date.now() } }); renderCase() }); await sleep(500);
+  await A.evaluate(() => { openCaseModal('SLA-LIVE-1'); const c = getCase('SLA-LIVE-1'); c.items.push({ id: 'xit1', text: 'Call the store', done: false, rem: { at: Date.now() + 3600000, text: 'Call the store', by: 'Jeff Bote', setAt: Date.now() } }); queueSave(c); renderCase() }); await sleep(500);
   check('case window has the SLA tiles', await A.evaluate(() => document.querySelectorAll('#case-body button[data-sla]').length === 3));
   check('no delete button on the checklist items', await A.evaluate(() => !document.querySelector('#case-body button[onclick^="delItem("]')));
   if (shots) await pa.screenshot({ path: shots + '/case_window.png' });

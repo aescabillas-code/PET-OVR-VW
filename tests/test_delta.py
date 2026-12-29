@@ -77,17 +77,13 @@ class HistoryAndFirstLoad(unittest.TestCase):
 
 
 class FastOpening(unittest.TestCase):
-    def test_login_pictures_are_separate_cached_files_and_styles_are_prebuilt(self):
+    def test_the_page_stays_small_and_styles_are_prebuilt(self):
         import pathlib
-        os.environ["PET_SPLIT_IMAGES"] = "1"
-        try:
-            d = pathlib.Path(app.build_frontend())
-        finally:
-            os.environ.pop("PET_SPLIT_IMAGES", None)
+        d = pathlib.Path(app.build_frontend())
         page = (d / "index.html").read_text(encoding="utf-8")
-        self.assertTrue((d / "landing-img.webp").exists() and (d / "landing-img-m.webp").exists())
-        self.assertNotIn('id="landing-img" alt="PAT, Partner Engagement Team" draggable="false" src="data:', page)
-        self.assertLess(len(page), 1_175_000)   # Dec 19 (17:59): +250 KB at the very END of the page, after the app's script (Vendor Selector code + its compact rate card; the app starts first); Dec 19: +4 KB (Vendor Selector tile, case Vendor / Site row and running estimate; the selector itself is loaded only when opened); Dec 7: +5 KB (time zones, absent cover); Dec 9–10: +15 KB (clickable Excel, case region, coverage, reason pop-up); Dec 14: +57 KB (a theme for every month drawn as SVG code, New Year countdown, coaching & role fit report)
+        late = page.find("<script>(function(){var P=")     # the login pictures: at the very end of the page
+        page = page[:late] + page[page.index("</script>", late):]
+        self.assertLess(len(page), 1_300_000)   # Dec 23: +100 KB at the very end of the page (Vendor Escalation's code; its contacts come from the database when it is opened); Dec 19 (17:59): +250 KB at the very END of the page, after the app's script (Vendor Selector code + its compact rate card; the app starts first); Dec 19: +4 KB (Vendor Selector tile, case Vendor / Site row and running estimate; the selector itself is loaded only when opened); Dec 7: +5 KB (time zones, absent cover); Dec 9–10: +15 KB (clickable Excel, case region, coverage, reason pop-up); Dec 14: +57 KB (a theme for every month drawn as SVG code, New Year countdown, coaching & role fit report)
         self.assertNotIn("cdn.tailwindcss.com", page)          # styles are pre-built, nothing compiles in the browser
         self.assertIn('<style id="tw-static">', page)
         self.assertNotIn('xlsx.full.min.js"></script>', page)  # Excel tools load only when needed
@@ -96,11 +92,7 @@ class FastOpening(unittest.TestCase):
         """Dec 17: Streamlit's new server failed to send the separate picture files (blank team photo): there they stay in
         the page."""
         import pathlib
-        os.environ["PET_SPLIT_IMAGES"] = "0"
-        try:
-            d = pathlib.Path(app.build_frontend())
-        finally:
-            os.environ.pop("PET_SPLIT_IMAGES", None)
+        d = pathlib.Path(app.build_frontend())
         page = (d / "index.html").read_text(encoding="utf-8")
         # Dec 18: they are at the very end of the page (after the app's script), so the app starts and asks for its data
         # first; a small script puts them in place
@@ -112,3 +104,20 @@ class FastOpening(unittest.TestCase):
         self.assertIn('"landing-img": "data:image/webp;base64,', page[late:])
         self.assertIn('"landing-img-m": "data:image/webp;base64,', page[late:])
         self.assertIn("LP_BSRC=b;LAND_SIG=''", page[late:])
+
+
+class AttendanceStartKeptTest(unittest.TestCase):
+    """Dec 23: the day attendance tracking started (config/att since) can only move earlier."""
+
+    def test_a_later_start_is_never_saved_over_an_earlier_one(self):
+        st = app.MemStore()
+        app.execute(st, "put", {"c": "config", "id": "att", "data": {"since": 1000}})
+        app.execute(st, "put", {"c": "config", "id": "att", "data": {"since": 5000}})      # a screen that could not read it
+        self.assertEqual(st.get("config", "att")["since"], 1000)
+        app.execute(st, "patch", {"c": "config", "id": "att", "data": {"since": 9000}})
+        self.assertEqual(st.get("config", "att")["since"], 1000)
+        app.execute(st, "put", {"c": "config", "id": "att", "data": {"since": 500}})       # an earlier (corrected) start is saved
+        self.assertEqual(st.get("config", "att")["since"], 500)
+        fresh = app.MemStore()
+        app.execute(fresh, "put", {"c": "config", "id": "att", "data": {"since": 5000}})   # first start: saved as given
+        self.assertEqual(fresh.get("config", "att")["since"], 5000)

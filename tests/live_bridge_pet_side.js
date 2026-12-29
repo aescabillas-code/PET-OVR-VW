@@ -35,7 +35,7 @@ const im = (op, a) => JSON.parse(execFileSync('python3', ['-I', '-c',
   check('the reply shows in the thread', t2 >= 0, t2);
   const th = im('bridge_thread', { pet: cid });
   check('the reply is saved in the shared thread (IM•LOGIC sees it)', th.items.some(m => m.from === 'PET' && m.text === 'Thanks, store informed'));
-  check('the reply is in the case history', await f.evaluate(id => (getCase(id).log || []).some(e => e.action === 'Message to IM•LOGIC'), cid));
+  check('the reply is in the case history', await wait(id => (getCase(id).log || []).some(e => e.action === 'Message to IM•LOGIC'), cid) >= 0);   // written when the answer to the message is back; the thread can show it a moment earlier
   check('the message box is empty again', await f.evaluate(() => document.getElementById('brp-in').value) === '');
   im('bridge_send', { pet: cid, text: 'Second update', by: 'Ana' });
   check('a new IM•LOGIC message shows in the open case within a few seconds', await wait(() => document.getElementById('brp-list').textContent.includes('Second update')) >= 0);

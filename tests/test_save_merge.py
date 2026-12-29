@@ -33,6 +33,16 @@ class Merge(unittest.TestCase):
         out = app.merge_by_id([{"id": "a"}], [{"id": "a"}, {"id": "s"}], [{"id": "a"}, {"id": "l"}])
         self.assertEqual([x["id"] for x in out], ["a", "s", "l"])
 
+    def test_a_saved_item_the_sender_did_not_know_of_is_never_put_back(self):
+        # Dec 27: an item another screen had just added was passed on in the list, without its new alarm or tick, and replaced the saved one
+        saved = [{"id": "a", "done": False}, {"id": "x", "text": "Call", "done": False, "rem": {"at": 9, "text": "Call back"}}, {"id": "y", "done": True}]
+        out = app.merge_by_id([{"id": "a", "done": False}], saved, [{"id": "a", "done": True}, {"id": "x", "text": "Call", "done": False, "rem": None}, {"id": "y", "done": False}])
+        self.assertEqual(out, [{"id": "a", "done": True}, saved[1], saved[2]])
+
+    def test_an_added_item_sent_again_after_a_reload_changes_nothing(self):
+        saved = [{"id": "x", "text": "Call the store", "done": True, "doneBy": "Ben"}]
+        self.assertEqual(app.merge_by_id([], saved, [{"id": "x", "text": "Call", "done": False, "rem": None}]), saved)
+
 
 class Concurrency(unittest.TestCase):
     def test_a_slow_message_does_not_block_another_screen(self):
