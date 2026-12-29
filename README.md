@@ -46,13 +46,12 @@ Never commit `.env` or `secrets.toml`.
 * **Daily trend report (Reports → Daily trend):** created vs closed per day with pending cases at end of each day (chart + table), SFDC IDs received per day, average time to close, pending cases by age, and how long each case stayed in every bucket (average, longest, and a per-case table; the Excel timeline has one row per SFDC ID). *Download Daily Excel Report* gives three sheets (Daily trend with the chart image, Time in bucket, Case timeline) with real account names. Status changes are now timestamped (`sh` on the case); cases whose status was set earlier show their whole age in the current bucket.
 * **One row per SFDC ID:** in the weekly report and the report builder (when the SFDC/HPE Case ID column is included), a case with several SFDC IDs gets one row per ID; the other columns repeat and the case count stays per case.
 * **Layout:** the Settings window is wider so all tabs (including Reports and Simulation) sit on one line (they scroll sideways on a narrow screen). The case table starts with the **Account Name** column and no longer shows the revisit reason (just a Revisit badge). The weekly report lists the **AT&T Case Number** right after the account name.
-* **Balancing at sign-in only:** when an agent signs in mid-shift and holds at least 2 fewer cases than the busiest agent on shift, cases move to them until the counts are within 1. It happens once, at sign-in; an agent who later has fewer cases because they completed some is not topped up. Untouched cases (newest first) move before worked ones, cases with a due reminder or a manual transfer are never moved. Balanced cases raise no new-case alert.
 * **Weekly report:** **Account Name** is the first column and every report view can be filtered by account.
-* **Agent case counts:** the Agent Status panel shows how many cases each agent was assigned today. A case counts for the agent it was first assigned to, even if it is transferred at end of shift (EOS agents who got cases stay listed). An agent who had a shift yesterday, got no case then and none today is marked ★ Priority and gets the next case first.
+* **Agent Status:** shows each agent's log-in time for the current shift. New cases go round robin; an agent who had a shift yesterday, got no case then and none today is preferred when it is a tie.
 * **EOD support:** staff whose name, role or shift contains "EOD" are not listed in the Agent Status panel or counted in Available/Unavailable.
 * **Closing:** account name is now also required before a case can be closed.
 * **Instant load:** all saved data is sent with the first page render, so the dashboard fills immediately.
-* **Case ownership:** marking yourself *Unavailable* only excludes you from new assignments; your open cases stay with you. The only automatic transfer is when the owner reaches the end of shift (EOS) set in the shift schedule; managers/coordinators can still transfer a case by hand.
+* **Case ownership:** a case stays with its owner until it is closed; there is no hand-over at the end of a shift and no balancing (since Dec 2). Marking yourself *Unavailable* only excludes you from new assignments. While the owner is on PTO, OFF or absent and an alarm or maintenance window comes up, the POC on duty has the case temporarily. Managers and POCs can transfer a case by hand.
 * **Alarms:** every reminder rings twice, a warning before the ETA (editable, default 5 min) and again at the ETA.
   Agents can press *Later* to snooze (editable, default 5 min). Only alarms that trigger while a screen is open are
   shown; nothing old is replayed after a refresh or when someone opens the app.
@@ -102,8 +101,7 @@ device every 30 s and in the shared data (`seen` collection, one small document 
 ## Shift rules, availability and case table
 
 - **Auto sign-out:** an agent who forgot to sign out is signed out automatically 20 minutes after their end of shift (EOS). Managers and coordinators are not affected.
-- **Hand-over at EOS:** when an agent reaches EOS all their open cases are handed over at once to the agents on shift by the schedule (not within 30 min of their own EOS, not unavailable), evenly by workload. Off-shift agents never receive cases. If nobody is on shift, the cases wait for the first agent to start.
-- **Manual hand-over and the queue:** an agent within 60 min of EOS can hand over all open cases; they go evenly to the agents on shift now. If nobody else is on shift the cases leave the agent and wait under the owner **Queue**, and go to the next available agent on shift automatically. New cases go to an agent on shift, or one whose shift starts within the hour; otherwise to the Queue.
+- **New cases** go round robin to an agent on shift; if nobody is available they wait under the owner **Queue** and go to the next available agent on shift. *Next available agent* in a transfer also considers an agent whose shift starts within the hour.
 - **Canceled status:** part ordered, part delivered and CE arrival times are greyed out and not required to close. **Cabling/HOD** tick box: part ordered and part delivered are not required.
 - **New case entries:** a newly added case shows in bold with a blinking red **New** beside the case number and sits at the top of the case table (newest first), followed by cases ordered by the closest reminder. It turns regular once its owner opens it.
 - **No new cases near EOS:** an agent within 30 minutes of EOS is not assigned new cases. If nobody else is on shift, the case goes to the next agent to start.
@@ -111,9 +109,8 @@ device every 30 s and in the shared data (`seen` collection, one small document 
 - **Case table:** 100 cases per page with Previous / Next. The search box still searches every case, on any page.
 - **Welcome page:** also lists cases assigned back or handed over to you; cases with a reminder are highlighted (red when due, amber when upcoming).
 - **Maintenance windows:** besides Update and Edit, a case has **Add new maintenance window**. There is no limit; the newest window is the current one and every earlier window is kept (listed as Original, Update n, Window n in the case and in reports).
-- **Hand over before EOS:** an agent within 60 minutes of EOS (or up to 2 hours after) sees a banner to hand all open cases to the agent scheduled to be available next (two clicks to confirm). The receiver gets one summary notice.
 - **Alerts are shown once:** reminders, announcements and mentions that were already shown or acknowledged are remembered on the device and are not replayed after reopening. Acknowledgements and face claims also stay put while the server is still saving them.
-- **Live counts:** "Cases today" in Agent Status updates in real time; changed data is pushed with the reply instead of a second fetch.
+- **Live updates:** changed data is pushed with the reply instead of a second fetch.
 
 ## Settings
 
@@ -140,14 +137,14 @@ Shared audio is in `_assets` (max 10 MB) and live-update counters in `_meta`.
 * The server keeps the change counters and the last read of each collection in memory: the once-a-second check and a
   re-read of unchanged data do not wait for MongoDB. Every write updates them immediately (counters are also re-read
   from MongoDB every 2 seconds).
-* The dashboard only rewrites a panel when its content changed, and a hand-over of many cases redraws once.
+* The dashboard only rewrites a panel when its content changed, and a change to many cases at once redraws once.
 * Checklist / revisit documentation keeps its line breaks and paragraph spacing (saved, shown and exported).
 * After updating `streamlit_app.py` or `web/shim.js`: **Reboot app** in Streamlit and hard-refresh the browser.
 
 ## Test
 
 ```bash
-python -m unittest discover -s tests -v   # store, requests and sync protocol
+python -m pytest -q tests                 # store, requests and sync protocol
 node tests/shim_integration.js            # real app + shim + Python bridge, two simulated browsers (needs Node)
 node tests/feature_checks.js              # schedule saving, export, acknowledge, reminders, maintenance window, announcements, sign-in
 node tests/slow_server.js                 # saves and live updates against a slow, Streamlit-like server (DB_MS=250 for slower)
@@ -184,6 +181,8 @@ python tests/live_host.py . 8765 &  node tests/live_browser.js 8765
 - **One Arianne profile:** "Arianne May Escabillas" and "Arianne Escabillas" are the same person and are merged into Arianne Escabillas (Vendor Management Team - Developer, full access, fixed face on the right of the picture, not on the shift schedule). Anything saved under the old name follows automatically: the signed-in profile, her password, and her open cases (handed to the agents on shift, or the queue if nobody is on shift). A face she had claimed earlier is freed for someone else.
 
 ## Hand-over and balancing rules (applied from the rules checklist, Nov 12)
+
+> History: these rules were removed on Dec 2. A case stays with its owner until it is closed.
 
 - **Online agent** = on shift by the schedule, Available, and not within 30 minutes of their own EOS. Managers and the Vendor Management Team never receive cases. Unavailable agents get no new cases and no hand-overs.
 - **New cases** go to an online agent (priority first, then fewest cases). Nobody online: the case waits and goes to the first agent who is online. It is no longer given to someone whose shift has not started.
@@ -245,6 +244,8 @@ python tests/live_host.py . 8765 &  node tests/live_browser.js 8765
 
 ## Catch-up balancing (Nov 13)
 
+> History: these rules were removed on Dec 2. A case stays with its owner until it is closed.
+
 * An agent who has not received any hand-over since signing in — because they were Unavailable, their shift had not started
   yet, they were close to end of shift, or the data was still loading — now gets their equal share of open cases from the
   other agents online as soon as they can take cases (Available, on shift). The same rules as sign-in balancing apply
@@ -275,6 +276,8 @@ python tests/live_host.py . 8765 &  node tests/live_browser.js 8765
 
 ## Hand-over round limits (Nov 13)
 
+> History: these rules were removed on Dec 2. A case stays with its owner until it is closed.
+
 * Every hand-over (EOS, hand-over by hand, cases waiting for an available agent, balancing) is dealt **one case at a time**
   to the agent online with the fewest hand-over cases this shift, up to the **round limit**: 15 per agent in round 1; when
   every agent online has 15, the limit becomes 25, then 35, and so on, until every case is assigned.
@@ -290,6 +293,8 @@ python tests/live_host.py . 8765 &  node tests/live_browser.js 8765
   them. That agent is now skipped and cases come from the next agent who has open ones.
 
 ## Hand-over and balancing rule conflict check (Nov 13)
+
+> History: these rules were removed on Dec 2. A case stays with its owner until it is closed.
 
 Audit of every place that assigns cases, plus `tests/rules_conflict_check.js`: random shifts, statuses, EOS, new cases,
 closures and catch-ups run through the real app code, and every assignment is checked against the rules (never managers;
@@ -442,6 +447,8 @@ balancing; cases of an agent who is Unavailable stay with them; cases are counte
     history entries, which the page then had to replace.
 
 ## Balancing fix: cases move as soon as an agent becomes available (Nov 15)
+
+> History: these rules were removed on Dec 2. A case stays with its owner until it is closed.
 
 Why cases were not moving to a newly available agent (rules that got in each other's way):
 
@@ -2450,3 +2457,327 @@ The view looks and works the same; it does less work when it opens:
 - Files: `web/vendor_selector.js`, `data/vendor_rate_card.json.gz` (compact form), `web/pet_station.html`,
   `streamlit_app.py`. Tests: `tests/live_vendor_selector.js`, `tests/feature_checks.js`, `tests/test_vendor.py`,
   `tests/test_delta.py`. Realtime updates, saving, attendance log-in and alerts are unchanged.
+
+## Update — Dec 23, 2026: white screen, attendance, Vendor Escalation
+
+### White screen that opens again by itself, and pages that stop getting answers
+
+- Cause of the white screen: when the connection between a browser and Streamlit drops for a moment, Streamlit stops the
+  update that is running. If that happened before the update had drawn PAT's frame, Streamlit removed the frame (white
+  screen) and the next update built it again (PAT "reopens", and the last change could be lost).
+- Fix (`streamlit_app.py`, `_runner`, `frame_hold`): once an update has started, the frame is always drawn before Streamlit
+  may stop it, so the frame is never removed. The frame also has PAT's background colour with "PAT is opening…" instead of
+  plain white while it loads for the first time.
+- **Second cause of the same white screen**: after a reconnect Streamlit draws the whole page once, and the page's own
+  message follows right behind it. If that second run started before the browser had fetched the drawing (a few hundredths of
+  a second), Streamlit threw PAT's frame out of the waiting messages but still reported "page finished", and the browser
+  removed the frame. Fix (`streamlit_app.py`, `keep_whole_run`): nothing is thrown away while a finished whole-page run is
+  still waiting for the browser. In the test setup with a slower line: 10 connection drops gave a white screen before,
+  none now.
+- Cause of pages that stay open but stop saving and updating (and of log-ins that never arrived): after some drops
+  Streamlit gives the browser a new, empty session. That session refuses every message ("The fragment with id … does not
+  exist anymore") until the page is refreshed; in the log one page stayed like that for more than an hour.
+- Fix (`web/shim.js`, `connWatch`, `connCheck`, and `streamlit_app.py`, `wake_button`, `_open_page_msg`): the page is told
+  the moment the connection drops, notices that nothing is answered any more and asks the new session for one whole run,
+  by itself, without a reload. Work goes on where it was, what is typed stays, and unsaved changes are sent again (about
+  10 s after the drop in the test setup, about 22 s when the connection state cannot be read). The server never runs the
+  same message twice, so a change that is handed over again cannot overwrite newer data.
+- New log lines, one per event: `[PAT] A page opened again N s after its last sign of life: …` (with the reason: the
+  browser put the tab to sleep, the frame was rebuilt, or the page was refreshed) and
+  `[PAT] A page without answers for N s after a dropped connection works again`.
+  One or two "fragment … does not exist anymore" lines can still follow a drop; they stop within seconds.
+- `requirements.txt`: Starlette is kept below 1.4. The newest Starlette does not work together with this Streamlit version
+  when a file is served ("Expected ASGI message 'http.response.start'", 131 times in the log).
+
+### Attendance: absences shown as Present or not shown
+
+- Cause: the month attendance tracking started in is a grace month (every scheduled shift counts as present). The start
+  (`config/att` → `since`) is set once. A screen that could not read it took it as "never set" and saved the current time
+  as the start. The grace month then moved to December, so absences already tagged showed as **Present (first month)** in
+  Attendance details and as a normal shift on the Shift Schedule, and no new absence was tagged.
+- Fix: the start is put back to the oldest attendance record on file (`attSinceFix`); the server never saves a later start
+  over an earlier one (`att_since_keep`); a month from December 2026 on in which someone is tagged Absent is never treated
+  as the grace month (`attGraceEnd`). The days on which nothing was tagged are kept with the start (`gap`): a shift without
+  a log-in on those days still shows as Absent.
+- **What shows as Absent**, in Attendance details and on the Shift Schedule alike (`attOf`, `attAbsDays`): a shift that was
+  tagged Absent and neither corrected in PAT nor corrected or deleted in the database. PTO, OFF and corrected days do not.
+- **Deleted in the database** (`_att_watch`, `attNoRec`): a change made directly in MongoDB shows in PAT within about 2
+  minutes, without a refresh. A deleted Absent record counts as a correction ("Present (corrected) by a change in the
+  database") and is not tagged again; before, an open screen could tag the shift Absent again. Records deleted before this
+  update are not counted; Attendance details names them under the list ("shifts with no log-in and no attendance record"),
+  with **Mark absent** for a manager.
+- **Mark present / Mark absent**: each correction is saved on its own (`att_marks_save`). The whole list used to be sent
+  from the manager's own copy, so two managers at the same moment, or a page with an old copy, removed each other's
+  corrections and the absence came back.
+- A log-in saved under another spelling of the same name counts for that person (`attAlt`). The list shows every row of
+  the month (it stopped at 400) and says when older days are still loading.
+- When a manager types the shift back over an automatic Absent on the Shift Schedule, it is saved like **Mark present**.
+- Log-ins in real time, automatic Absent tagging, ＋ Log-in and lates work as before.
+
+### Vendor Escalation (new tool on every case, right after the Vendor Selector)
+
+- Opens once a vendor is chosen on the case. Two separate parts, one after the other:
+  1. **The vendor's own contacts**: as many levels as the vendor has given (1 to 20, for example 5 or 6 for Barrister).
+  2. **The Vendor Management team**: locked until every contact of the vendor was tried without a response. Then the people
+     who cover the vendor and country, in order (1st, 2nd, 3rd …), only those on shift by the schedule in Manila time
+     (OFF and PTO are skipped, with their next shift); the back-up only when nobody else is on shift; Management Support last.
+- It shows **one level at a time**, with the contacts by type of communication (phone, email, Teams, other) and call / email
+  / Teams / copy buttons. Every type of communication of a level has to be tried before the next level appears; people of
+  later levels are not shown before that. A vendor that has given no contacts yet starts with the Vendor Management team,
+  and the pop-up says so.
+- Every attempt is recorded: who recorded it, when, the contact, the outcome and a note. Outcomes: **no response**,
+  **responded** (the escalation goes on hold), **still responding**, and **stopped responding** for someone who had
+  responded before. Own entries can be undone for 10 minutes; "Start a new round" begins at level 1 again and keeps the
+  record. Entries go to every screen in real time and into the Case History; two people recording at the same moment both
+  keep their entry (`c.esc`, merged entry by entry).
+- Second tab **Supply chain, order management and after hours**: the contacts and steps for the case's country, special
+  handling, and the account's queue, MSM and CXM contacts.
+- **Settings → Timezone and Data → Vendor escalation** (managers and the developer): **Import Excel**, **Download current**
+  and **Download template**. The import shows a check screen first (what changes per sheet, "2 → 7 levels" per vendor,
+  mistakes with their row number); mistakes stop the import, and nothing is saved before **Apply for everyone**. A sheet
+  that is missing or empty in the file stays as it is in PAT.
+- The workbook: *Start Here* (guide), *Vendor Contacts* (one row per contact person, with its level; vendors without
+  contacts have five yellow rows ready to fill in, ignored while they are empty), *VM Team by Vendor* (who covers which
+  vendor and country), *VM Team* (usual week and contact details), *Schedule Mon YYYY* (one column per date for PTO, OFF and
+  other shifts, filled with the usual week), then the supply chain, carrier, after-hours and account sheets. Drop-down
+  lists, a colour per level, frozen headers.
+- To add a level: add a row for the vendor with the next number and import the file. To remove one: delete its rows. A row
+  for one country is used there instead of the "All" row of the same level.
+- The first consolidated workbook (one sheet *Vendor Escalation Matrix* for both) is accepted too: people of the Vendor
+  Management team go to *VM Team by Vendor*, everyone else becomes a contact of the vendor.
+- Privacy: the contacts are not in this repository. They are imported by a manager and kept in MongoDB (`_private/esc`),
+  and a page loads them only when the tool is opened. Rows that belong to an account are stored under its pseudonym from
+  `ACCOUNT_REAL_NAMES`; text that contains the customer's name is stored encrypted and shows as `•••` (Copy and a
+  manager's download give the full text). Accounts without a pseudonym are not stored, and the import says which.
+
+### Small fixes
+
+- **A change taken back within about a second is saved too** (`INFL` in `saveNow`): an item ticked and unticked, a severity
+  changed and changed back, an entry undone. It looked "not changed" because the first save was still on its way, and the
+  first value came back a moment later.
+- The Vendor Selector and Vendor Escalation pop-ups close when someone is signed out.
+- A computer whose clock is corrected while PAT is open uses the right time at once.
+
+### Files and tests
+
+- Files: `streamlit_app.py`, `web/pet_station.html`, `web/shim.js`, `web/escalation.js` (new), `web/vendor_selector.js`,
+  `requirements.txt`.
+- Tests: `tests/streamlit_model.py` (a model of Streamlit's sessions that runs the real app; Streamlit itself is not
+  needed) with `tests/live_sessions.js`, `tests/test_frame_hold.py`, `tests/test_att_watch.py`,
+  `tests/live_att_absences.js` (changes made in the database itself), `tests/test_escalation.py`,
+  `tests/escalation_checks.js`, `tests/live_vendor_escalation.js`, `tests/feature_checks.js`.
+- Realtime updates, saving, attendance log-in and alerts are otherwise unchanged.
+
+## Clean-up — Dec 25, 2026: unused, outdated and conflicting code
+
+PAT works as before. What went was found with a parser (which names can be reached at all), with the coverage of every test (what never
+runs) and by asking the browser which styles it ignores; each piece was then checked by hand.
+
+### Removed (nothing used it any more)
+
+- `web/pet_station.html`
+  - The old "cases today" numbers that Agent Status stopped showing on Dec 2 (`dayParts`, `dayWorked`, `workersIn`, `workDays`).
+  - The pop-up for automatic moves, switched off since Nov 13 (`NOTED`, `RNOTE`, `flushMoves`), and the branches that moved a case to
+    the hand-over queue removed on Dec 2 (the name is still known for cases saved before).
+  - Calculations in *Download all data* whose results were never shown (among them a whole month of statistics).
+  - Small helpers, lists and marks: `onDutyAt`, `attAutoAbsent`, `charIn`, `nlIs`, `nyCountSnd`, `SIM_REMS`, `NOTICE_QUEUE`,
+    `NAUGHTY_T`, `SEENP`, `COVER_MW`, `COVER_AL`, two icons, and about 25 unused variables and parameters.
+  - Styles: a phone layout block that browsers always ignored because of a stray `\n` in front of it (it never had any effect), two
+    invalid font lines, four utility classes, and rules that a later rule always overrides.
+- `web/shim.js`: parts of the storage interface the page never calls (downloads, `isOwner`, `canEdit`, `can`, `me`, `profiles`, asset
+  list and delete, adding to a collection without an id).
+- `streamlit_app.py`: the requests `asset_list` and `asset_del`, and the switch `PET_SPLIT_IMAGES` with the old way of sending the login
+  pictures as separate files (the way that made them disappear on Dec 17). They are always at the end of the page now, and the switch
+  is ignored if it is still in Secrets.
+- `web/vendor_selector.js`: distance, travel hours and number of lifts (inputs of the first prototype that PAT never fills in),
+  `statesFor`, the old rate card tab, unused exports. `web/escalation.js`: three unused exports.
+- Tests: 51 checks of rules removed on Dec 2 and `tests/_prof_tmp.js`.
+
+### Conflicts solved
+
+- The tool tiles were styled twice; there is one definition now. The old fixed colours for New Year, Love Month and Halloween no longer
+  compete with the monthly themes (the lights keep the colours they had).
+- `use_fragments` was described as off by default while it is on. Comments that described the removed hand-over and balancing rules are
+  gone or corrected, and so is the overview at the top of this file.
+- Texts on screen that contradicted the rules since Dec 2: "Your open cases stay with you *until your end of shift*", "no more
+  handovers", "follows shift handover", "end-of-shift hand-over", "auto-assign at EOS". Eight texts in Settings still said "coordinator"
+  instead of "POC".
+- The Vendor Selector showed "Does not offer undefined" for a vendor without that service; it now names the service.
+
+### Kept on purpose
+
+- Everything that reads or writes older case fields (for example `bal`, `hop`, `hoq`, `eos`), so nothing changes in what is saved.
+- The kept-copy, outbox and reconnect code, the one-time repair of closed cases, and loading the Vendor Selector and Vendor Escalation
+  on demand (used when someone clicks before the end of the page has arrived).
+- `ATT_OFF` (the tests switch attendance off with it) and the IM•LOGIC bridge file, which is shared with that app.
+
+### How it was checked
+
+- Old and new version side by side with a frozen clock and the same 30 cases, every element with its text, position and style:
+  163 screens at desktop width (460,000 elements) and the same 163 at phone width (510,000). At each width 154 are identical; the other
+  nine differ only where a corrected sentence is shorter (six) or a Cancel button lost an argument nothing read (three).
+- The old and the new price engine of the Vendor Selector with the real rate card: 59,156 questions, 104,112 vendor answers, no
+  difference except the corrected text above.
+- All 199 functions used by buttons and fields exist, with the same number of uses as before.
+- All tests, also with the MongoDB code and with dropped connections. The check for the screen that does the automatic work no longer
+  depends on timing.
+- Files: `streamlit_app.py`, `web/pet_station.html`, `web/shim.js`, `web/vendor_selector.js`, `web/escalation.js`, `README.md`,
+  `tests/`. `requirements.txt` is unchanged.
+
+## Update — Dec 27, 2026: phone layout, reports that stay open, saving and alarms re-checked, no white screen
+
+Asked for: switch the phone layout on, keep opened report lists open, check saving, attendance, alarms and the checklist once more,
+and no sudden white screen. The faults listed here were all in the version in use. Those in bold each have a test that fails there
+and passes now.
+
+### Phone layout (screens up to 640 px)
+
+- The block of phone styles that a stray `\n` had switched off is back, rewritten for today's screens: windows use the full width,
+  the header no longer overlaps, the search box and the buttons use the whole row, notices open at the top, and an iPhone no longer
+  zooms in when a field is tapped. Wider screens look as before.
+
+### Screens are updated in place (`morphTo`)
+
+- A redraw changes only what is different, so an opened list, a scrolled part, the cursor and half-typed text stay. Report lists no
+  longer close when new data comes in, and an open report follows the cases and their history (at most every 4 seconds).
+- **The wrong checklist item could be ticked or renamed.** A click named the item by its position; when an item was added or removed
+  on another screen in that moment, the click hit the neighbour. Clicks now name the item itself.
+- **The open case did not follow the others while the cursor was in one of its fields** (it stays there after adding an item): up to
+  two minutes in the test. Now it does, without touching what is being typed. The same for dates set by a colleague and an open
+  Settings tab.
+
+### Saving
+
+- **An alarm or a tick on a new checklist item could be lost.** When another screen saved the same case in the seconds after an item
+  was added, it passed the new item on in its list the way it knew it, and the server took that for the newer one. The page now
+  sends the right base along (`saveNow`), and the server never lets an item it already has be replaced by a sender that did not know
+  it (`merge_by_id`).
+- A deleted case number that was added again showed on the screen but was not in the database.
+- The first changes to a new case (within about a second) were sent as the whole case again and could put back what somebody else
+  had changed in that second. They are sent as changes.
+- **Before the first answer of the database** (a slow start, no copy in the browser yet) the page looked empty ("No active cases",
+  "Local Data"), and a case added in that moment was lost. It now says "Loading the cases…", and Add Case and Settings wait for the
+  data.
+
+### Realtime
+
+- **A page that opened without a copy of the data read everything again after every change of anybody**, for as long as it stayed
+  open: the case list, the activity feed and the settings (in the test 6 changes caused 35 reads; now 1). That happened when nobody
+  had opened PAT in the ten minutes before and the browser had no copy of the last 12 hours, as at the start of a shift. It made
+  that screen slow and gave the server work everybody felt. Such a page now keeps what it reads, and changes arrive as small pieces
+  as everywhere else (`PIECE` in `web/shim.js`).
+- **Tabs in the background kept taking the automatic work away from the screen in front, without doing it.** A browser runs the
+  timers of such a tab only once a minute, and what the tab knew was a minute old. With several of them open, giving out waiting
+  cases, temporary ownership and marking absences came minutes late: in the test with four such tabs the screen in front had the
+  work 0% of the time, now 100%. A screen takes it over only after it has heard from the server that nobody has it, and never on the
+  older copy a page opens with.
+- Alarms, new cases and changes of colleagues came up to a minute late in a tab in the background. A small worker keeps the time
+  there: alarms are checked every second, the server is asked every 10 seconds.
+- After a dropped connection the page works again after 0.3 to 1.5 seconds, at worst about 5 (it was up to 15).
+
+### Signing in and attendance
+
+- **A refresh signed people out when the first answer took more than 0.3 seconds**: everyone added to the schedule after the
+  built-in list of names was made, and everyone with an account of their own. The sign-in is kept now; nothing is decided before the
+  data is there.
+- A face could be clicked before the password state was known; a protected profile then looked like one without a password. The
+  click waits.
+- Sign in by e-mail said "Incorrect email or password" while the accounts were still loading.
+
+### Alarms
+
+- **Nothing is lost when the page loads again** (refresh, frame drawn anew, tab woken up): the alarm on the screen, the ones waiting
+  behind it, snoozed alarms, an alarm that fell due while the page was loading, and a mention, announcement or scheduled alert
+  nobody acknowledged. What was acknowledged stays away; opening PAT anew in another tab starts clean, as before.
+
+### White screen
+
+- Streamlit can throw the app's frame away and draw it again (connection replaced, app restarted). Until now that was a white area
+  and a start from the login page or the bare dashboard. Now a still picture of the last screen stays in place, the data is handed
+  over, and usually within 1 to 2 seconds everything is back: open case or report, opened lists, filters, typed text, cursor, scroll
+  position, alarms. If it takes longer than 3 seconds a line says "Reconnecting… your work is kept".
+- When the whole tab is loaded again (refresh, or the browser had put the tab to sleep) there is a short loading moment, then the
+  same comes back. A second refresh within 20 seconds starts clean on purpose.
+- Browsers put tabs to sleep to save memory: a sleeping tab loads again when it is opened, and nothing rings in it meanwhile. To
+  prevent it, add the address of PAT to *Always keep these sites active*. Chrome: Settings > Performance. Edge: Settings > System
+  and performance > Performance.
+
+### How it was checked
+
+- **Long test** (`tests/soak_people.js`): four agents and a manager work on the same cases for 3.5 minutes with real clicks and keys
+  while connections drop, pages are refreshed and frames are drawn anew. Four runs in the different ways Streamlit can reconnect,
+  with and without the MongoDB code: 527 items added, 212 alarms set, 102 acknowledged, 353 ticks, 79 dropped connections, 40
+  refreshes or new frames. Nothing was missing, doubled or put back, in the database, in the history and on every screen. An added
+  item reached the other screens after about 1.5 seconds (all five screens and the server on one small computer). The version in use
+  fails this test.
+- Frame drawn anew, filmed: no blank picture, everything back after 0.3 to 0.8 seconds.
+- All other tests: 103 on the server, 1,029 on the page, 44 with several live screens in both database modes, the IM•LOGIC bridge,
+  six ways of reconnecting, opening without a copy of the data.
+- Old and new version side by side: 163 screens at desktop width look the same (the only differences: the step the walking elf is
+  at, and buttons of the schedule that now carry the person's name). 70 screens checked at phone size.
+- Not possible here: Streamlit Cloud itself, MongoDB Atlas and real phones.
+- New tests: `tests/soak_people.js` (the long test above), `live_item_alarm_race.js`, `live_new_case.js`, `live_reports.js`,
+  `live_alarm_reload.js`, `live_signin_kept.js`, `live_background_tab.js`, `live_background_lease.js`, `live_frame_rebuilt.js`,
+  `reports_keep.js`; extended: `live_open_without_boot.js`, `typing_keep.js`, `test_save_merge.py`, `feature_checks.js`,
+  `streamlit_model.py`.
+- Files: `streamlit_app.py`, `web/pet_station.html`, `web/shim.js`, `README.md`, `tests/`. `requirements.txt` and Secrets are
+  unchanged; nothing needs to be moved or merged in the database.
+
+## Update — Dec 29, 2026: no region in the agent productivity report
+
+The scorecard has had one list for everyone since Dec 10; the agent productivity report still showed regions. Now it does not.
+
+- **Reports → Agent productivity & due misses:** one block **"👥 Everyone"** instead of one block each for APJ, EMEA and AMS: summary
+  cards, chart and table hold all agents, in the order used inside each region before (who needs attention first, then the highest
+  productivity). Gone too: the note "earlier EMEA 3 days" behind a name, the Region column in *Full numbers per agent*, and the
+  sentences about regions in the texts and the guide.
+- **My productivity** (the agent's own view): "How you compare with the team" uses the average of the **whole team**. It was the
+  average of the agents in the same region.
+- **Download Excel** of this report and of the scorecard: no Region column in Scorecard, POC scorecard, Dashboard and
+  Productivity; one chart with all agents instead of one per region.
+- **Scorecard:** the small region label under each name and the last sentences about regions are gone. Scores are unchanged.
+- **Download all data (Excel):** the Region column is gone from the two tabs that repeat this report and the scorecard by month,
+  **Agent Full Numbers** and **Monthly Scorecard**.
+- **Unchanged:** the region of a *case* (the time it was received) in Download all data: Performance by Region, All Cases,
+  Reminders On Time, Due Misses Report, Details and the Summary graphs. No number was changed: productivity, follow-through, due
+  misses, attendance and scores are counted as before, for the same agents.
+- One help line in the Shift Schedule no longer says that the schedule sets "the region used in the scorecard".
+- Earlier sections of this file that describe this report or the scorecard by region (Nov 14, Nov 17, Dec 9) no longer apply.
+
+Checked on the same data and at the same time, old version next to new: in four files of *Download all data* every cell, colour,
+width and graph is the same apart from the two removed columns (about 226,000 cells); 163 screens are the same apart from this
+report, the scorecard, My productivity and the help line. New test `tests/live_perf_excel.js`; extended: `live_export_all.js`, `feature_checks.js`.
+Files: `web/pet_station.html`, `README.md`, `tests/`. `streamlit_app.py`, `web/shim.js`, `requirements.txt`, Secrets and the
+database are unchanged.
+
+## Update — Dec 29, 2026 (11:46): due misses — 15 minutes leeway; OFF, PTO, Lunch and Break do not count
+
+- **15 minutes to update.** A reminder is a due miss only when nobody dealt with it by **15 minutes after its ETA** (`MISS_MIN`). In
+  those 15 minutes nothing is counted. Then:
+  - acknowledged or completed within them = **on time** (also in "Reminders acknowledged on time" of the scorecard and in Download all
+    data);
+  - moved to another time, removed, or the case closed within them = not counted at all, like a reminder moved before its ETA.
+- **Not counted against the person** when they did not have those 15 minutes, that is, at the ETA or at any time in the 15 minutes they were
+  - off shift by the schedule: OFF, PTO, Absent on the schedule, before or after the shift (as since Dec 16; new: also when the shift
+    ends before the 15 minutes are over);
+  - **Unavailable for Lunch or Break**. Coaching, Admin and Other still count, and so does being Absent (no log-in) without OFF or PTO
+    on the schedule, as before. The POC on duty shows as "POC on duty" and cannot set Lunch or Break; pass the duty on first.
+- Such a miss is in no number: not in due misses, on time, time to acknowledge or still unacknowledged. The **Due misses list** and both
+  Excel files show it with the reason, e.g. "Not counted: Test Amy was on Lunch (12:01 PM – 12:58 PM)". The closed list shows how
+  many count and how many do not.
+- **Lunch and Break times are kept from this version on.** Until now PAT only knew the current status, so for earlier days nobody can
+  tell who was at lunch. Each Lunch / Break of a minute or more is saved when it ends (`auxlog/<name>_<start>`: name, reason, from,
+  to), also when it ends because the person is put on duty as POC or signed out for inactivity. One still running counts from the
+  status itself. One left on after the shift does not reach into the next shift. Only the reports read these times; they are not part
+  of the data a page opens with.
+- The 15 minutes and OFF / PTO apply to **all dates**, so numbers and scores of earlier periods can go up. Nothing in the
+  database was changed for it: the reports work it out when they are opened.
+- Two errors are gone: a reminder of a **canceled case** that was closed before the ETA counted as a miss and stayed "still
+  unacknowledged" for ever; a reminder **removed** after its ETA stayed "still unacknowledged" for ever too (removed after the 15
+  minutes it is still a miss, but no longer an open one).
+- Unchanged: alarms ring at the same moments, the Due Reminders tile counts a reminder from its ETA, the miss counts for whoever had the case
+  at the ETA, and the time to acknowledge is measured from the ETA (also for those acknowledged within the 15 minutes).
+- An open report follows by itself: when someone starts or ends Lunch or Break, and when the 15 minutes of a reminder are over.
+- Tests: `tests/live_due_miss.js` (new: several screens, both Excel files); a table of 42 cases in `feature_checks.js`; adjusted: `shim_reconnect.js`,
+  `reports_keep.js`, `live_reports.js`, `live_perf_speed.js`, `test_mongo_cache.py`. Files: `web/pet_station.html`, `web/shim.js` and
+  `streamlit_app.py` (one line each, for the new records), `README.md`, `tests/`. `requirements.txt` and Secrets are unchanged.

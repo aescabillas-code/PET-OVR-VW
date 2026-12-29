@@ -36,17 +36,13 @@ from urllib.parse import quote_plus
 
 ROOT = pathlib.Path(__file__).resolve().parent
 SECRET_KEYS = ("MONGO_URI", "MONGODB_URI", "MONGODB_PASSWORD", "MONGO_PASSWORD", "MONGO_DB", "MONGODB_DB", "PET_APP_PASSWORD",
-               "PET_FRAGMENTS", "PET_SPLIT_IMAGES")
+               "PET_FRAGMENTS")
 
 
 def use_fragments() -> bool:
-    """Dec 17 (app not loading after the Dec 17 reboot): the reboot installed a new Streamlit (1.68, Python 3.14). There
-    every message from the page was refused with "The fragment with id ... does not exist anymore", so no answer — and no
-    data from the database — ever reached the page (the data is sent in those quick partial runs). The app now uses
-    whole-page runs by default, which work the same on every Streamlit version (as before Dec 1; a little more work on the
-    server per message). PET_FRAGMENTS = "1" in the app's Secrets turns the quicker partial runs back on."""
-    # Dec 17 (12:26): the logs show only a few of these warnings (after each restart, from pages opened before it), not
-    # one per message, so the partial runs do work: they stay ON (as Dec 14-16). PET_FRAGMENTS = "0" turns them off.
+    """Quick partial runs (only the app's own part of the page runs for each message) are on. PET_FRAGMENTS = "0" in the app's
+    Secrets turns them off: every message then runs the whole page, a little more work on the server. (Dec 17: a reboot with a
+    newer Streamlit refused messages with "The fragment with id ... does not exist anymore"; the versions are pinned since.)"""
     return str(os.environ.get("PET_FRAGMENTS", "")).strip().lower() not in ("0", "off", "false", "no")
 BOOT_WAIT_S = 2.0                       # Dec 2: the first answer waits at most this long for the packed first-answer data
 BOOT_STALE_S = 600                      # ... and uses a packed copy up to this old (the page fetches what changed at once)
@@ -59,8 +55,12 @@ READ_CACHE_DOCS = 3000                  # results bigger than this are never cac
 PUSH_MAX_DOCS = 1500                    # a changed collection up to this size is sent along with the change signal
 PUSH_MAX_BYTES = 1_500_000              # ... and only if it is this small as JSON (big answers made slow connections drop)
 PUSH_TOTAL_BYTES = 3_000_000            # all collections sent along with one answer together
-NO_MIRROR = {"att", "vsite"}            # read by the page only with a filter (always from the server): not sent with the page
-                                        # (vsite, Dec 19: the Vendor Selector's saved sites, read only for the open case's account)
+ATT_DB_BY = "a change in the database"   # Dec 23: "by" of a correction made by deleting an Absent record in MongoDB itself
+ATT_WATCH_S = 120.0                     # Dec 23: seconds between two checks for attendance changed in the database itself
+MSG_OLD_MS = 15 * 60_000                # Dec 23: a change older than this is not saved any more (the page gives up after 15 min too)
+NO_MIRROR = {"att", "vsite", "auxlog"}  # read by the page only with a filter (always from the server): not sent with the page
+                                        # (vsite, Dec 19: the Vendor Selector's saved sites, read only for the open case's account;
+                                        # auxlog, Dec 29: Lunch and Break times, read only by the reports)
 DOWN_GRACE = 8.0                        # seconds MongoDB may be unreachable before the page is told (short hiccups stay silent)
 CHANGE_LOG = 2000                       # recent changes remembered per collection: browsers get only the changed documents
 MAX_ASSET_CHARS = 14_000_000            # ~10 MB file as a base64 data URL (a MongoDB document holds 16 MB)
@@ -175,6 +175,7 @@ _FX_LOCK = threading.Lock()
 
 
 VENDOR_JS = pathlib.Path(__file__).resolve().parent / "web" / "vendor_selector.js"
+ESC_JS = pathlib.Path(__file__).resolve().parent / "web" / "escalation.js"      # Dec 23: Vendor Escalation (code only, no contacts)
 _VENDOR_JS: Dict[str, Any] = {}
 
 
@@ -277,6 +278,242 @@ def acct_match(name: Any, pats: Any) -> Dict[str, Any]:
         k = _norm_name(p)
         out[str(p)] = bool(k) and any(k in h for h in hay if h)
     return {"configured": bool(REAL_NAMES), "m": out}
+
+
+def esc_code() -> Dict[str, Any]:
+    """The Vendor Escalation pop-up's code (normally already at the end of the page)."""
+    try:
+        return {"js": ESC_JS.read_text(encoding="utf-8")}
+    except OSError:
+        return {"missing": True}
+
+
+# Dec 23: Vendor Escalation. The contacts (each vendor's own people, Vendor Management team and its schedule, supply chain, order
+# management, after-hours ...) come from the workbook a manager imports in Settings -> Timezone and Data. They are kept in the
+# database only (private document "esc"), never in the repo or in the page's code; a page gets them when the pop-up is opened.
+# Account sheets: the app and the database only ever hold pseudonyms. A row is stored under the pseudonym(s) of its account
+# (Streamlit secret ACCOUNT_REAL_NAMES); a row whose account is not there is not stored. Where a queue or an address contains the
+# customer's name, that part is stored encrypted with the real name from the secret, shown as "•••", and put back only when
+# someone copies it or a manager downloads the workbook.
+ESC_SHEETS = ("vend", "vm", "team", "sc", "om", "flows", "apjooh", "emeaooh", "apjc", "carriers", "special", "msmdir")
+ESC_ACCT = ("queues", "msmown", "mcd")
+_ESC_CACHE: Dict[str, Any] = {}
+_ESC_GEN = {"the", "and", "of", "for", "inc", "llc", "ltd", "corp", "corporation", "company", "co", "group", "services", "service",
+            "lp", "plc", "sa", "ag", "gmbh", "insurance", "investors", "industries", "account", "holdings", "international",
+            "global", "state", "government", "office", "planning", "research", "only", "io", "solution", "support", "store"}
+
+
+def _esc_row(r: Dict[str, Any]) -> Dict[str, Any]:
+    out: Dict[str, Any] = {}
+    for k, v in list(r.items())[:40]:
+        k = str(k)
+        if not re.match(r"^[a-z0-9_]{1,14}$", k) or v is None or v == "":
+            continue
+        if isinstance(v, bool) or isinstance(v, (int, float)):
+            out[k] = v
+        elif isinstance(v, list):
+            out[k] = [str(x)[:120] for x in v[:31]]
+        else:
+            out[k] = str(v)[:900]
+    return out
+
+
+def _esc_words(s: Any) -> List[str]:
+    """The words that identify an account: 'The Garden Barn #1234' -> ['garden', 'barn']."""
+    t = re.sub(r"['\u2019]", "", str(s or "").lower())
+    return [w for w in re.findall(r"[a-z0-9&]+", t) if not w.isdigit() and w not in _ESC_GEN and len(w) > 1]
+
+
+def _esc_same(sheet: str, real: str) -> bool:
+    b = "".join(_esc_words(real))
+    if not b:
+        return False
+    parts = [re.sub(r"\([^)]*\)", " ", sheet)] + re.split(r"[/\n]", re.sub(r"\([^)]*\)", " ", sheet)) + re.findall(r"\(([^)]*)\)", sheet)
+    for p in parts:
+        a = "".join(_esc_words(p))                     # (three letters: a short form, the first three of a longer name, or "A&B")
+        if a and (a == b or (len(a) >= 4 and a in b) or (len(b) >= 4 and b in a) or (len(a) == 3 and b.startswith(a) and ("&" in a or len(b) >= 8))):
+            return True
+    return False
+
+
+def _esc_keys(sheet: Any) -> List[str]:
+    """The pseudonyms of an account named in the workbook (the workbook may also use the pseudonym itself)."""
+    k = _acct_key(sheet)
+    if k in REAL_NAMES:
+        return [k]
+    return [p for p, real in REAL_NAMES.items() if _esc_same(str(sheet or ""), real)][:60]
+
+
+def _esc_xor(data: bytes, real: str) -> bytes:
+    out, n = bytearray(), 0
+    while len(out) < len(data):
+        out += hmac.new(("pat-esc|" + real).encode("utf-8"), str(n).encode("ascii"), "sha256").digest()
+        n += 1
+    return bytes(a ^ b for a, b in zip(data, out))
+
+
+def _esc_hide(v: Any, words: List[str], real: str) -> Any:
+    if not isinstance(v, str):
+        return v
+    for w in sorted(set(words), key=len, reverse=True):
+        body = "['\u2019]?".join(re.escape(c) for c in w)
+        rx = re.compile(body if len(w) >= 5 else r"(?<![A-Za-z0-9])" + body + r"(?![A-Za-z0-9])", re.I)
+        v = "".join(p if p.startswith("\u27e6") else rx.sub(
+            lambda m: "\u27e6" + base64.urlsafe_b64encode(_esc_xor(m.group(0).encode("utf-8"), real)).decode("ascii") + "\u27e7", p)
+            for p in re.split("(\u27e6[^\u27e7]*\u27e7)", v))
+    return v
+
+
+def _esc_open(v: Any, real: str) -> Any:
+    if not isinstance(v, str) or "\u27e6" not in v:
+        return v
+
+    def back(m):
+        try:
+            return _esc_xor(base64.urlsafe_b64decode(m.group(1)), real).decode("utf-8")
+        except Exception:  # noqa: BLE001
+            return "\u2022\u2022\u2022"
+    return re.sub("\u27e6([^\u27e7]*)\u27e7", back, v)
+
+
+def _esc_veil(v: Any) -> Any:
+    if not isinstance(v, str) or "\u27e6" not in v:
+        return v
+    return re.sub("(?:\u27e6[^\u27e7]*\u27e7[ _-]?)+(?=\u27e6)|\u27e6[^\u27e7]*\u27e7", lambda m: "" if m.group(0)[-1] != "\u27e7" or m.string[m.end():m.end() + 1] == "\u27e6" else "\u2022\u2022\u2022", v)
+
+
+def esc_load(store: Any) -> Dict[str, Any]:
+    ts = (store.get("config", "esc") or {}).get("ts") or 0
+    if ts and _ESC_CACHE.get("ts") == ts and _ESC_CACHE.get("store") is store:
+        return _ESC_CACHE["doc"]
+    doc = store.private_get("esc") or {}
+    if ts and doc.get("ts") == ts:
+        _ESC_CACHE.update(ts=ts, store=store, doc=doc)
+    return doc
+
+
+def esc_put(store: Any, a: Dict[str, Any]) -> Dict[str, Any]:
+    pack = a.get("pack")
+    if not isinstance(pack, dict) or not pack:
+        raise ApiError("invalid_argument", "The workbook has no sheets PAT can use")
+    if len(json.dumps(pack, default=str)) > 3_000_000:
+        raise ApiError("too_large", "The workbook is too large")
+    skipped: List[str] = []
+    with _doc_lock("_private", "esc"):
+        new = dict((store.private_get("esc") or {}).get("pack") or {})
+        for k in ESC_SHEETS + ESC_ACCT:
+            if not isinstance(pack.get(k), list):
+                continue                                            # a sheet that is not in the file stays as it is
+            rows = []
+            for r in pack[k][:5000]:
+                if not isinstance(r, dict):
+                    continue
+                r = _esc_row(r)
+                who = r.pop("acct", "")
+                if who or k in ESC_ACCT:
+                    keys = _esc_keys(who)
+                    if not keys:
+                        if who and who not in skipped:
+                            skipped.append(who)
+                        continue
+                    real = REAL_NAMES[keys[0]]
+                    words = _esc_words(real) + [w for w in _esc_words(who) if len(w) >= 3]
+                    words += [w[:3] for w in words if len(w) >= 8 and w[:3] not in _ESC_GEN]      # the short form in a queue's name
+                    r = {f: _esc_hide(v, words, real) for f, v in r.items()}
+                    r["acct"] = keys
+                rows.append(r)
+            new[k] = rows
+        if isinstance(pack.get("months"), dict):                    # a month in the file replaces that month; the others stay
+            months = dict(new.get("months") or {})
+            for ym, m in pack["months"].items():
+                if re.match(r"^20\d\d-(0[1-9]|1[0-2])$", str(ym)) and isinstance(m, dict):
+                    months[str(ym)] = {str(n)[:80]: {str(d): str(v)[:20] for d, v in x.items() if str(d).isdigit() and v}
+                                       for n, x in list(m.items())[:200] if isinstance(x, dict)}
+            new["months"] = {ym: months[ym] for ym in sorted(months)[-24:]}
+        ts = now_ms()
+        doc = {"v": 1, "ts": ts, "by": str(a.get("by") or "")[:80], "name": str(a.get("name") or "")[:200], "pack": new}
+        store.private_put("esc", doc)
+        mx = new.get("vend") or []                                   # each vendor's own contacts
+        n = {"rows": len(mx), "vendors": len({str(r.get("vendor", "")).lower() for r in mx}),
+             "levels": max([int(r.get("level") or 0) for r in mx] or [0]), "team": len(new.get("team") or []),
+             "months": sorted((new.get("months") or {}).keys())}
+        store.put("config", "esc", {"ts": ts, "by": doc["by"], "name": doc["name"], "n": n})     # every open page notices it
+    log_line(f"Vendor escalation workbook imported: {n['rows']} contacts of {n['vendors']} vendor(s), {n['team']} people in the Vendor Management team"
+             + (f", {len(skipped)} account(s) without a pseudonym not stored" if skipped else ""))
+    return {"ts": ts, "n": n, "skipped": skipped, "names": bool(REAL_NAMES)}
+
+
+def esc_get(store: Any) -> Dict[str, Any]:
+    doc = esc_load(store)
+    p = doc.get("pack") or {}
+    pub = {k: [r for r in p.get(k) or [] if not r.get("acct")] for k in ESC_SHEETS if k != "msmdir"}
+    pub["months"] = p.get("months") or {}
+    acct = any(p.get(k) for k in ESC_ACCT) or any(r.get("acct") for r in p.get("special") or [])
+    return {"ts": doc.get("ts") or 0, "by": doc.get("by") or "", "name": doc.get("name") or "", "acct": acct, "pack": pub,
+            "rows": {k: len(p.get(k) or []) for k in ESC_SHEETS + ESC_ACCT}}
+
+
+def _person(s: Any) -> List[str]:
+    return re.findall(r"[a-z]+", re.sub(r"\([^)]*\)", " ", str(s or "")).replace(".", "").lower())
+
+
+def _same_person(a: List[str], b: List[str]) -> bool:
+    if not a or not b:
+        return False
+    if "".join(sorted(a)) == "".join(sorted(b)):
+        return True
+    return a[-1] == b[-1] and len(a[-1]) > 2 and a[0][:3] == b[0][:3]      # Zach Zahler / Zachary Zahler
+
+
+def _esc_acct_rows(store: Any, name: Any) -> Dict[str, List[Dict[str, Any]]]:
+    p, key = esc_load(store).get("pack") or {}, _acct_key(name)
+    return {k: [r for r in p.get(k) or [] if key and key in (r.get("acct") or [])] for k in ESC_ACCT + ("special",)}
+
+
+def esc_account(store: Any, name: Any) -> Dict[str, Any]:
+    """What the workbook says about the open case's account, by its pseudonym; the customer's name is never in the answer."""
+    rows = _esc_acct_rows(store, name)
+    book = [(_person(d.get("n")), d) for d in (esc_load(store).get("pack") or {}).get("msmdir") or []]
+    people = []
+    for r in rows["msmown"]:
+        for f, label in (("cxm", "Primary CXM"), ("msm1", "Primary MSM"), ("msm2", "Secondary MSM"), ("sme1", "Primary SME (MCS)"),
+                         ("sme2", "Secondary SME (MCS)"), ("cp", "CP Lead (MPS)")):
+            for one in re.split(r",|/", str(r.get(f) or "")):
+                one = one.strip()
+                if not one or re.match(r"^(not (applicable|assigned)|n/?a|tbd)\b", one, re.I):
+                    continue
+                d = next((x for k, x in book if _same_person(k, _person(one))), {})
+                x = {"role": label, "n": one, "phone": d.get("phone", ""), "email": d.get("email", ""), "tag": _esc_veil(r.get("tag") or "")}
+                if x not in people:
+                    people.append(x)
+    shown = lambda r: {k: _esc_veil(v) for k, v in r.items() if k != "acct"}  # noqa: E731
+    hid = lambda r: [k for k, v in r.items() if isinstance(v, str) and "\u27e6" in v]  # noqa: E731
+    return {"names": bool(REAL_NAMES), "queues": [dict(shown(r), hid=hid(r)) for r in rows["queues"]], "people": people,
+            "cpr": [{"state": r.get("state"), "cpr": r.get("cpr")} for r in rows["mcd"]], "special": [shown(r) for r in rows["special"]]}
+
+
+def esc_value(store: Any, name: Any, i: Any, f: Any) -> Dict[str, Any]:
+    """One queue name or address in full, only when someone presses Copy."""
+    try:
+        r = _esc_acct_rows(store, name)["queues"][int(i)]
+        return {"v": _esc_open(r.get(str(f)) or "", REAL_NAMES.get(r["acct"][0], ""))}
+    except (IndexError, TypeError, ValueError, KeyError):
+        return {"v": ""}
+
+
+def esc_full(store: Any) -> Dict[str, Any]:
+    """The whole workbook for a manager's "Download current": account rows with the real names, like an extracted report."""
+    p, out = esc_load(store).get("pack") or {}, {}
+    for k in ESC_SHEETS + ESC_ACCT:
+        rows = []
+        for r in p.get(k) or []:
+            if r.get("acct"):
+                real = REAL_NAMES.get(r["acct"][0], "")
+                r = {**{f: _esc_open(v, real) for f, v in r.items() if f != "acct"}, "acct": real or r["acct"][0]}
+            rows.append(r)
+        out[k] = rows
+    out["months"] = p.get("months") or {}
+    return {"pack": out}
 
 
 def json_safe(o: Any) -> Any:
@@ -433,6 +670,9 @@ class MemStore:
             d = self.docs.get(c, {}).get(i)
             return copy.deepcopy(d) if d is not None else None
 
+    def fresh(self, c: str, i: str) -> Optional[Dict[str, Any]]:
+        return self.get(c, i)
+
     def get_many(self, c: str, ids: List[str]) -> Dict[str, Optional[Dict[str, Any]]]:
         """Several documents of one collection by id (None for a deleted one)."""
         return {i: self.get(c, i) for i in ids}
@@ -477,6 +717,17 @@ class MemStore:
                 rows.sort(key=lambda r: str(r[1].get(order_by)), reverse=desc)
         return rows[:limit] if limit else rows
 
+    def private_get(self, i: str) -> Optional[Dict[str, Any]]:
+        with self.lock:
+            d = getattr(self, "_private", {}).get(i)
+            return copy.deepcopy(d) if d is not None else None
+
+    def private_put(self, i: str, doc: Dict[str, Any]) -> None:
+        with self.lock:
+            if not hasattr(self, "_private"):
+                self._private: Dict[str, Dict[str, Any]] = {}
+            self._private[i] = copy.deepcopy(doc)
+
     def asset_put(self, name: str, ctype: str, data: str) -> Dict[str, Any]:
         with self.lock:
             aid = uuid.uuid4().hex
@@ -486,13 +737,6 @@ class MemStore:
     def asset_get(self, aid: str) -> Optional[Dict[str, Any]]:
         a = self.assets.get(aid)
         return dict(a, id=aid) if a else None
-
-    def asset_del(self, aid: str) -> None:
-        with self.lock:
-            self.assets.pop(aid, None)
-
-    def asset_list(self) -> List[Dict[str, Any]]:
-        return [{"id": k, "filename": v["name"], "contentType": v["type"], "sizeBytes": len(v["data"])} for k, v in self.assets.items()]
 
     def counts(self) -> Dict[str, int]:
         return {c: len(d) for c, d in self.docs.items()}
@@ -570,6 +814,7 @@ class MongoStore(MemStore):
         self._snap: Optional[Tuple[Any, Any]] = None
         self.changes: Dict[str, Any] = {}        # collection -> recent (version, document id) changes made through this app
         self._vpend: Dict[str, int] = {}          # Dec 3: counters still to be saved to MongoDB (background)
+        self._att_own: Dict[str, float] = {}      # Dec 23: attendance records the app wrote itself since the last check
         self._vev = threading.Event()
         self._first_ping()
         threading.Thread(target=self._vers_saver, name="pet-mongo-counters", daemon=True).start()
@@ -676,12 +921,67 @@ class MongoStore(MemStore):
     def _vers_refresh(self) -> None:
         try:
             self._vers_load()
+            self._att_watch()
         except Exception:  # noqa: BLE001  the counters in memory stay in use; tried again after VERS_TTL
             with self.lock:
                 self._vers_at = time.monotonic()
         finally:
             with self.lock:
                 self._vers_busy = False
+
+    _att_rows: Optional[Dict[str, Tuple[str, bool, float, float]]] = None   # record -> (fingerprint, tagged Absent, ts, end of shift)
+    _att_fp_at = 0.0
+
+    def _att_watch(self) -> None:
+        """Dec 23 (attendance not showing correctly): an attendance record corrected or deleted in MongoDB itself does not
+        move the change counter, so open pages and the answers kept in memory went on showing the old record. Every
+        ATT_WATCH_S seconds the records of the last 45 days are compared with the previous check (one small read for the
+        whole app, in the background). If one changed without a save from the app, the counter moves and every page reads
+        them again. An Absent record that was deleted is also noted as a correction (config/attfix, the same as Mark
+        present): without it, the end-of-shift check of an open screen would tag that shift Absent again."""
+        now = time.monotonic()
+        if now - self._att_fp_at < ATT_WATCH_S or self.down_since is not None:
+            return
+        self._att_fp_at = now
+        cut = now_ms() - 45 * 86400000
+        cur: Dict[str, Tuple[str, bool, float, float]] = {}
+        for d in self._run(lambda: list(self.db["att"].find({"ts": {"$gte": cut}}).batch_size(FIND_BATCH))):
+            x = {k: v for k, v in d.items() if k not in ("_id", "_updated")}
+            fp = hashlib.sha1(json.dumps(x, default=str, sort_keys=True).encode("utf-8")).hexdigest()
+            cur[str(d.get("_id"))] = (fp, bool(x.get("absent")) and not x.get("in"), _num(x.get("ts")), _num(x.get("en")))
+        with self.lock:
+            own, old = self._att_own, self._att_rows
+            self._att_own = {i: at for i, at in own.items() if at >= now - 10}      # saved while this check was reading
+            self._att_rows = cur
+        if old is None:
+            return
+        diff = [i for i in set(old) | set(cur) if i not in own and (old.get(i) or ("",))[0] != (cur.get(i) or ("",))[0]
+                and not (i not in cur and old[i][2] < cut + 86400000)]              # (a record older than 45 days just leaves the list)
+        if not diff:
+            return
+        try:
+            self._att_changed(old, cur, diff)
+        except Exception:                                  # database not answering: compared again at the next check
+            with self.lock:
+                self._att_rows, self._att_own = old, {**own, **self._att_own}
+            raise
+
+    def _att_changed(self, old: Dict[str, Any], cur: Dict[str, Any], diff: List[str]) -> None:
+        gone = [i for i in diff if i not in cur and old[i][1] and old[i][3] <= now_ms()]
+        back = [i for i in diff if i in cur and cur[i][1] and i not in old]
+        if gone and len(gone) <= 60:                       # more at once is a clean-up of old data, not corrections
+            left = self._run(lambda: {str(d["_id"]) for d in self.db["att"].find({"_id": {"$in": gone}})})
+            gone = [i for i in gone if i not in left]
+        else:
+            gone = []
+        ch: Dict[str, Any] = {i: {"st": "present", "by": ATT_DB_BY, "ts": now_ms()} for i in gone}
+        if back:                                           # put back by hand: the note above goes away again
+            m = (self.fresh("config", "attfix") or {}).get("marks") or {}
+            ch.update({i: None for i in back if isinstance(m.get(i), dict) and m[i].get("by") == ATT_DB_BY})
+        att_marks_save(self, ch, keep=True, stamp=True)    # stamp: open pages read the older days again too
+        log_line(f"Attendance was changed in the database itself ({len(diff)} record(s)"
+                 + (f", {len(gone)} Absent record(s) deleted" if gone else "") + "): every open page reads it again")
+        self._bump("att")
 
     def _vers_load(self) -> Dict[str, int]:
         try:
@@ -724,6 +1024,9 @@ class MongoStore(MemStore):
             return dict(self._vers) if self._vers is not None else None
 
     def _bump(self, c: str, i: Optional[str] = None) -> None:
+        if c == "att" and i is not None:
+            with self.lock:
+                self._att_own[i] = time.monotonic()        # Dec 23: written by the app itself (see _att_watch)
         # Dec 3 (speed): the change counter moves in memory at once and is saved to MongoDB in the background (it used to be
         # one more database round trip for every single save, while every other screen waited — see Bridge.handle).
         with self.lock:
@@ -787,6 +1090,11 @@ class MongoStore(MemStore):
             return {k: v for k, v in d.items() if k != "_id"} if d else None
         d = self._cached(("get", c, i), load)
         return dict(d) if d is not None else None
+
+    def fresh(self, c, i):
+        """Dec 23: a document as it is in MongoDB right now (never the copy kept in memory)."""
+        d = self._run(lambda: self.db[c].find_one({"_id": i}))
+        return {k: v for k, v in d.items() if k != "_id"} if d else None
 
     def prime(self, c, ids):
         """Dec 6 (speed): several single-document reads of one collection, fetched in ONE database call and put in the read
@@ -857,6 +1165,13 @@ class MongoStore(MemStore):
             return [(d["_id"], {k: v for k, v in d.items() if k != "_id"}) for d in cur]
         return [*self._cached(("list", c, order_by, bool(desc), int(limit or 0), repr(where or None)), load)]
 
+    def private_get(self, i):
+        d = self._run(lambda: self.db["_private"].find_one({"_id": i}))
+        return {k: v for k, v in d.items() if k != "_id"} if d else None
+
+    def private_put(self, i, doc):
+        self._run(lambda: self.db["_private"].replace_one({"_id": i}, dict(doc, _updated=now_ms()), upsert=True))
+
     def asset_put(self, name, ctype, data):
         aid = uuid.uuid4().hex
         self._run(lambda: self.c_assets.replace_one({"_id": aid}, {"_id": aid, "name": name, "type": ctype, "data": data,
@@ -866,13 +1181,6 @@ class MongoStore(MemStore):
     def asset_get(self, aid):
         d = self._run(lambda: self.c_assets.find_one({"_id": aid}))
         return {"id": aid, "name": d["name"], "type": d["type"], "data": d["data"]} if d else None
-
-    def asset_del(self, aid):
-        self._run(lambda: self.c_assets.delete_one({"_id": aid}))
-
-    def asset_list(self):
-        return self._run(lambda: [{"id": d["_id"], "filename": d.get("name"), "contentType": d.get("type"),
-                                   "sizeBytes": d.get("size", 0)} for d in self.c_assets.find({}, {"name": 1, "type": 1})])
 
     def counts(self):
         return self._run(lambda: {c: self.db[c].estimated_document_count() for c in self.db.list_collection_names()
@@ -1090,6 +1398,11 @@ def merge_by_id(base: List[Any], srv: List[Any], loc: List[Any]) -> List[Any]:
                 out.append(x)
             elif k in B and x != B[k] and isinstance(x, dict) and isinstance(L[k], dict) and isinstance(B[k], dict):
                 out.append(merge_item(B[k], x, L[k]))   # Dec 3: both screens changed this item: keep both changes
+            elif k not in B:
+                # Dec 27 (alarms and ticks lost): saved already, and the sender's base does not know it: an "item added" that is
+                # sent again after a reload, or an item of another screen that a page passed on in its list. The saved one can
+                # only be newer (it may have got an alarm or a tick meanwhile): it stays.
+                out.append(x)
             else:
                 out.append(L[k])
         elif k not in B:
@@ -1168,6 +1481,51 @@ def _att_real(d: Any) -> bool:
     return isinstance(d, dict) and isinstance(d.get("in"), (int, float)) and d.get("in", 0) > 0 and not d.get("ns")
 
 
+def att_since_keep(store: Any, body: Dict[str, Any]) -> Dict[str, Any]:
+    """Dec 23 fix: the day attendance tracking started (config/att since) can only move EARLIER.
+
+    A screen that could not read config/att (database not answering, or a page started from an incomplete copy) took it as
+    "never set" and saved the current time as the start. The month tracking starts in is a grace month (every shift counts
+    as present), so that moved the grace month to the current month: absences already tagged this month showed as Present
+    in Attendance details and disappeared from the schedule. A later start is now never saved over an earlier one."""
+    if not isinstance(body, dict) or "since" not in body:
+        return body
+    try:
+        cur = store.get("config", "att") or {}
+        if cur.get("gap") and body.get("gap") != cur.get("gap"):       # the first one saved is the right one
+            body = dict(body, gap=cur["gap"])
+        old, new = float(cur.get("since") or 0), float(body.get("since") or 0)
+    except (TypeError, ValueError):
+        return body
+    if old > 0 and (new <= 0 or new > old):
+        body = dict(body, since=cur.get("since"))
+        log_line("Attendance start kept at its first date (a later start was not saved)")
+    return body
+
+
+def _num(v: Any) -> float:
+    try:
+        return float(v or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def att_marks_save(store: Any, ch: Dict[str, Any], keep: bool = False, stamp: bool = False) -> None:
+    """Dec 23: attendance corrections (config/attfix marks) are saved one by one. A page used to send the whole list from its
+    own copy; a page whose copy was old (one that had stopped getting updates) removed the corrections made since.
+    ch: {attendance id: {st, by, ts} or None to take it back}; keep: a correction that is already there stays; stamp: records
+    were changed in the database itself (every open page reads the older days again)."""
+    with _doc_lock("config", "attfix"):
+        cur = {k: v for k, v in (store.fresh("config", "attfix") or {}).items() if k != "_updated"}
+        marks = dict(cur["marks"]) if isinstance(cur.get("marks"), dict) else {}
+        for i, v in list(ch.items())[:500]:
+            if not isinstance(v, dict):
+                marks.pop(str(i), None)
+            elif not (keep and marks.get(str(i))):
+                marks[str(i)] = v
+        store.put("config", "attfix", dict(cur, marks=marks, **({"db": now_ms()} if stamp else {})))
+
+
 def att_put(store: Any, i: str, body: Dict[str, Any]) -> Dict[str, Any]:
     with _doc_lock("att", i):
         cur = store.get("att", i)
@@ -1218,12 +1576,19 @@ def execute(store: MemStore, op: str, a: Dict[str, Any]) -> Any:
             return {"id": i, "version": store.version(c), "deleted": True}   # a deleted case is never written back
         if c == "att":
             return att_put(store, i, body)
+        if c == "config" and i == "att":
+            body = att_since_keep(store, body)
         store.put(c, i, body)
         return {"id": i, "version": store.version(c)}
     if op == "patch":
         c, i = _coll(a.get("c")), _id(a.get("id"))
         data = _body(a.get("data"))
         mb = data.pop("__mb", None) if isinstance(data, dict) else None
+        if c == "config" and i == "att":
+            data = att_since_keep(store, data)
+        if c == "config" and i == "attfix" and isinstance(data, dict) and isinstance(data.get("__marks"), dict):
+            att_marks_save(store, data["__marks"])
+            return {"id": i, "version": store.version(c)}
         if isinstance(mb, dict) and mb:
             # Nov 25: checklist items / orders changed on a screen are merged item by item with the copy saved right now, in one
             # step, so two screens saving at the same moment can never wipe each other's items or alarms.
@@ -1231,7 +1596,7 @@ def execute(store: MemStore, op: str, a: Dict[str, Any]) -> Any:
                 cur = store.get(c, i) or {}
                 for f, base in mb.items():
                     if f in data and isinstance(data[f], list) and isinstance(base, list) and isinstance(cur.get(f), list):
-                        data[f] = merge_by_id(base, _with_ids(copy.deepcopy(cur[f])), data[f])
+                        data[f] = merge_by_id(base, _with_ids(copy.deepcopy(cur[f])) if f != "esc" else copy.deepcopy(cur[f]), data[f])
                 ok = store.patch(c, i, data)
         else:
             ok = store.patch(c, i, data)
@@ -1256,11 +1621,6 @@ def execute(store: MemStore, op: str, a: Dict[str, Any]) -> Any:
         if not d:
             raise ApiError("not_found", "Asset not found")
         return d
-    if op == "asset_del":
-        store.asset_del(str(a.get("id") or ""))
-        return {"ok": True}
-    if op == "asset_list":
-        return {"assets": store.asset_list()}
     if op == "real_names":
         return real_names_for(a.get("names"))
     if op == "template":
@@ -1273,6 +1633,18 @@ def execute(store: MemStore, op: str, a: Dict[str, Any]) -> Any:
         return fx_rates()
     if op == "acct_match":
         return acct_match(a.get("name"), a.get("pats"))
+    if op == "esc_code":
+        return esc_code()
+    if op == "esc_get":
+        return esc_get(store)
+    if op == "esc_put":
+        return esc_put(store, a)
+    if op == "esc_account":
+        return esc_account(store, a.get("name"))
+    if op == "esc_value":
+        return esc_value(store, a.get("name"), a.get("i"), a.get("f"))
+    if op == "esc_full":
+        return esc_full(store)
     raise ApiError("invalid_argument", f"Unknown operation: {op}")
 
 
@@ -1285,6 +1657,7 @@ class Bridge:
         self.done: Dict[str, Dict[str, Any]] = {}       # cid -> {request id: result}, kept until the browser acknowledges
         self.seen: Dict[str, float] = {}
         self.have: Dict[str, Dict[str, int]] = {}       # cid -> {collection: version the browser holds}
+        self.ticks: Dict[str, Tuple[int, float]] = {}   # cid -> (last message handled, when), kept for a day (Dec 23)
         self.err: Optional[str] = None
         self.lock = threading.Lock()
         self._sizes: Dict[Tuple[str, int], int] = {}     # (collection, version) -> JSON size of the whole collection
@@ -1293,6 +1666,10 @@ class Bridge:
         self._warm_t: Optional[threading.Thread] = None
         self._pack_lock = threading.Lock()
         self._big: Dict[str, float] = {}                 # collection -> when it was found too big to send along (Dec 2)
+
+    def set_names(self, names: Dict[str, str]) -> None:
+        global REAL_NAMES
+        REAL_NAMES = dict(names or {})
 
     # Faster opening (Nov 26): the data a page gets with its first answer is read and packed in the background once, when
     # the server starts, so the first page does not wait for it. Nov 27: no longer repeated every minute — re-reading and
@@ -1354,7 +1731,7 @@ class Bridge:
         cid = str(msg.get("cid") or "?")
         with self.lock:
             res = {k: x for k, x in self.done.get(cid, {}).items() if x is not _PENDING}
-        return {**base, "synced": True, "res": res}
+        return {**base, "synced": True, "res": res, "cid": cid}
 
     def boot_vers(self) -> Dict[str, int]:
         """The change counter of each collection in the packed first-answer copy."""
@@ -1431,6 +1808,24 @@ class Bridge:
                 self.seen.pop(old, None)
                 self.done.pop(old, None)
                 self.have.pop(old, None)
+            # Dec 23 (reconnecting): when a dropped connection comes back in a new Streamlit session, the browser hands over
+            # the page's last message once more, possibly much later. Changes in it that were already saved must not be
+            # saved again (they could overwrite newer data), and one that never got here is still saved for as long as the
+            # page itself keeps trying (15 minutes; case history and attendance always).
+            try:
+                tick = int(msg.get("tick") or 0)
+            except (TypeError, ValueError):
+                tick = 0
+            last = self.ticks.get(cid)
+            again = tick > 0 and last is not None and tick <= last[0]
+            sent = msg.get("t")
+            age = now * 1000 - float(sent) if isinstance(sent, (int, float)) and not isinstance(sent, bool) else 0.0
+            self.ticks[cid] = (max(tick, last[0] if last else 0), now)
+            if len(self.ticks) > 300:
+                for old in [k for k, v in self.ticks.items() if now - v[1] > 86400]:
+                    self.ticks.pop(old, None)
+            if not again:
+                self._page_notes(msg, last is None)
             have = msg.get("have")
             if isinstance(have, dict):
                 self.have[cid] = {str(k)[:80]: int(v) for k, v in list(have.items())[:60] if isinstance(v, (int, float))}
@@ -1454,9 +1849,12 @@ class Bridge:
             todo = []
             for r in msg.get("reqs") or []:
                 rid = str(r.get("id"))
-                if rid in bucket:
+                if rid in bucket or again:
                     continue
                 ra = r.get("a") or {}
+                if age > MSG_OLD_MS and str(r.get("op")) in ("put", "patch", "delete", "asset_put") and not (
+                        isinstance(ra, dict) and ra.get("c") in ("act", "att")):
+                    continue
                 if stale and str(r.get("op")) in ("put", "patch") and isinstance(ra, dict) and ra.get("c") == "config" and ra.get("id") == "eoslease":
                     bucket[rid] = {"err": {"code": "failed_precondition", "message": "Older version of the app: refresh the page"}}
                     continue
@@ -1471,6 +1869,22 @@ class Bridge:
             for rid, res in out:
                 if bucket.get(rid) is _PENDING:
                     bucket[rid] = res
+
+    def _page_notes(self, msg: Dict[str, Any], first: bool) -> None:
+        """Dec 23: one line in the app's log when a page opened again right after it was in use (what the person sees as a
+        white screen), with what happened, and when a page that got no answers any more recovered by itself."""
+        try:
+            hi, wk = msg.get("hi"), msg.get("wk")
+            if first and isinstance(hi, dict) and isinstance(hi.get("g"), (int, float)) and (0 <= hi["g"] <= 900 or hi.get("d")):
+                how = ("the browser had put the tab to sleep to save memory and loaded it again" if hi.get("d")
+                       else "the app's frame was rebuilt inside the open page" if hi.get("f")
+                       else "the page was refreshed or reopened")
+                log_line(f"A page opened again {int(hi['g'])} s after its last sign of life: {how}")
+            if isinstance(wk, dict) and isinstance(wk.get("s"), (int, float)):
+                log_line(f"A page without answers for {int(wk['s'])} s after a dropped connection works again "
+                         f"(it asked for a whole-page run {int(wk.get('n') or 0)}x)")
+        except Exception:  # noqa: BLE001  only a log line
+            pass
 
     def _run_one(self, op: str, ra: Any) -> Dict[str, Any]:
         try:
@@ -1610,7 +2024,9 @@ class Bridge:
         with self.lock:
             res = {k: x for k, x in self.done.get(cid, {}).items() if x is not _PENDING}
             have = dict(self.have.get(cid) or {})
-        out = {**base, "synced": True, "res": res, "tk": msg.get("tick")}   # Dec 1: the browser message this answer is for
+        # Dec 1: tk = the browser message this answer is for. Dec 27: cid = the page it is for: when Streamlit rebuilds the frame, the
+        # new page first gets the last answer of the page before it, and must not take its results for its own requests
+        out = {**base, "synced": True, "res": res, "tk": msg.get("tick"), "cid": cid}
         # Speed: a collection that changed since the browser last read it is sent right here, so the browser does not
         # have to ask for it (one round trip less before another person's change shows up on screen).
         # Faster still: when the server knows exactly which documents changed since the browser's copy, only those are
@@ -1695,17 +2111,6 @@ def _strip_notes(html: str) -> str:
         return html
 
 
-def split_images() -> bool:
-    """Dec 17 (login photo missing): the newer Streamlit (1.57+ on its new Starlette / Uvicorn server) failed to send the
-    login pictures as separate files ("Expected ASGI message 'http.response.start'" in the log), so the team photo was
-    blank. The pictures now always stay inside the page (as they are in web/pet_station.html), whatever Streamlit runs the
-    app. PET_SPLIT_IMAGES = "1" in Secrets sends them as separate files again (a little faster opening on the old server)."""
-    v = str(os.environ.get("PET_SPLIT_IMAGES", "")).strip().lower()
-    if v in ("1", "on", "true", "yes"):
-        return True
-    return False   # Dec 17 (13:23): always inside the page unless PET_SPLIT_IMAGES = "1" (works on every Streamlit server)
-
-
 def late_images(page: str) -> str:
     """Dec 18 (slow loading after the Dec 17 login-photo fix): with the two login pictures inside the page (about 0.75 MB of
     text near its top), the browser had to download them before it could start the app, so the data came much later.
@@ -1744,6 +2149,10 @@ def late_vendor(page: str) -> str:
         return page
     add = ('<script type="text/plain" id="vs-rc">' + rc + '</script><script id="vs-code">'
            + js.replace("</script", "<\\/script") + "</script>")
+    try:                                   # Dec 23: Vendor Escalation (code only: the contacts are asked for when it is opened)
+        add += '<script id="ve-code">' + ESC_JS.read_text(encoding="utf-8").replace("</script", "<\\/script") + "</script>"
+    except OSError:
+        pass
     i = page.rfind("</body>")
     return page[:i] + add + page[i:]
 
@@ -1753,28 +2162,20 @@ def build_frontend() -> str:
     global APP_BUILD
     html = (ROOT / "web" / "pet_station.html").read_text(encoding="utf-8")
     shim = (ROOT / "web" / "shim.js").read_text(encoding="utf-8")
-    APP_BUILD = hashlib.sha1((html + shim).encode("utf-8")).hexdigest()[:12]
+    # Dec 23: also the files added at the end of the page (the Vendor Selector's code and the rate card). After an update of only
+    # those, open pages kept the old code without the red "please refresh" bar.
+    fp = hashlib.sha1((html + shim).encode("utf-8"))
+    for extra in (VENDOR_JS, VENDOR_FILE, ESC_JS):
+        try:
+            fp.update(extra.read_bytes())
+        except OSError:
+            pass
+    APP_BUILD = fp.hexdigest()[:12]
     html = _strip_notes(html)
     page = html.replace("<head>", "<head><script>window.__PET_BUILD=" + json.dumps(APP_BUILD) + ";" + shim.replace("</script", "<\\/script") + "</script>", 1)
     d = pathlib.Path(tempfile.gettempdir()) / "pet_station_component"
     d.mkdir(parents=True, exist_ok=True)
-    # Faster opening: the two built-in login pictures (about 0.75 MB of text inside the page) become separate image files
-    # next to the page. The page itself is then less than half the size, the pictures download in parallel and the browser
-    # keeps them in its cache; the phone picture is only fetched on a phone (lazy).
-    def _pull(m):
-        tag, mime, data = m.group(1), m.group(2), m.group(3)
-        idm = re.search(r'id="([\w-]+)"', tag)
-        name = (idm.group(1) if idm else "img") + "." + mime.split("/")[-1].split("+")[0]
-        raw = base64.b64decode(data)
-        fp = d / name
-        if not fp.exists() or fp.read_bytes() != raw:
-            fp.write_bytes(raw)
-        ver = hmac.new(b"v", raw, "sha1").hexdigest()[:10]
-        return f'{tag}loading="lazy" decoding="async" src="{name}?v={ver}"'
-    if split_images():
-        page = re.sub(r'(<img id="landing-img(?:-m)?"[^>]*?)src="data:(image/[a-z+]+);base64,([A-Za-z0-9+/=]+)"', _pull, page)
-    else:
-        page = late_images(page)
+    page = late_images(page)
     page = late_vendor(page)
     f = d / "index.html"
     if not f.exists() or f.read_text(encoding="utf-8") != page:
@@ -1782,10 +2183,128 @@ def build_frontend() -> str:
     return str(d)
 
 
-def frontend_info() -> Tuple[str, str]:
-    """The page's directory and its fingerprint (built once per server start)."""
+def files_key() -> Tuple[Any, ...]:
+    """Dec 23: size and time of the files the page is made of. When they are replaced while the server keeps running, the page
+    is built again at once (before: only after a restart of the app)."""
+    out = []
+    for p in (ROOT / "web" / "pet_station.html", ROOT / "web" / "shim.js", VENDOR_JS, VENDOR_FILE, ESC_JS):
+        try:
+            s = p.stat()
+            out.append((p.name, s.st_mtime_ns, s.st_size))
+        except OSError:
+            out.append((p.name, 0, 0))
+    return tuple(out)
+
+
+def frontend_info(key: Any = None) -> Tuple[str, str]:  # noqa: ARG001  (key: see files_key)
+    """The page's directory and its fingerprint (built once per server start, and again when its files change)."""
     d = build_frontend()
     return d, APP_BUILD
+
+
+# Dec 23 (white screen from time to time, and pages that stopped getting answers). What the log and Streamlit's own rules show:
+#  1. A connection that drops while the server is answering STOPS that run (Streamlit) before the app's frame is drawn. The
+#     run still counts as finished, so when the browser is back Streamlit removes the frame ("not drawn this time") — a white
+#     screen — and the next run draws a new one: the app reopens. Now a run that has started always draws the frame first and
+#     only then stops (frame_hold).
+#  2. After some drops Streamlit opens a NEW session that has never run the page. Every message of the open page is then
+#     refused ("The fragment with id ... does not exist anymore"): nothing is saved, no alarm, no log-in, no update, until
+#     someone refreshes (over an hour in the Dec 20-23 log). Now the page notices it gets no answers and presses a hidden
+#     button outside the partial run (wake_button), which makes Streamlit run the whole page once; everything waiting in the
+#     page is then saved and it catches up (web/shim.js).
+#  3. A page that comes back that way is already open: it gets a small answer with today's change counters instead of the
+#     whole first-opening copy of the data (_open_page_msg).
+#  4. After a reconnect Streamlit runs the whole page once, and the page's own message right after it (a partial run). When
+#     that second run starts, Streamlit throws away what is still waiting for the browser and belongs to the partial run: also
+#     the app's frame drawn by the whole-page run a moment earlier. The message "page finished" stays. If the browser had not
+#     fetched the frame yet (a few hundredths of a second), it was told that the page finished without a frame and removed
+#     it: a white screen again, although 1. worked. Now nothing is thrown away while a finished whole-page run is still
+#     waiting for the browser (keep_whole_run).
+HOLD_FN = "_maybe_handle_execution_control_request"
+
+
+def keep_whole_run() -> bool:
+    """See 4. above. Set once per server; if Streamlit's queue is not the one expected, everything stays as it is."""
+    try:
+        from streamlit.runtime.forward_msg_queue import ForwardMsgQueue as Queue
+    except Exception:  # noqa: BLE001
+        return False
+    if getattr(Queue, "_pat_keeps", False):
+        return True
+    was = getattr(Queue, "clear", None)
+    if not callable(was):
+        return False
+
+    def clear(self, *a, **k):
+        try:
+            frags = k.get("fragment_ids_this_run", a[1] if len(a) > 1 else None)
+            q = self._queue
+            if frags and len(q) < 400 and hasattr(self, "_delta_index_map") and any(
+                    m.WhichOneof("type") == "script_finished" and int(m.script_finished) == 0 for m in q):    # 0: a whole-page run
+                self._delta_index_map = {}         # what the partial run draws comes after it, not in its place
+                return None
+        except Exception:  # noqa: BLE001
+            pass
+        return was(self, *a, **k)
+
+    Queue.clear = clear
+    Queue._pat_keeps = True
+    return True
+
+
+def _runner() -> Any:
+    """Streamlit's runner of this run, or None if it cannot be reached (everything then works as it did before)."""
+    try:
+        from streamlit.runtime.scriptrunner import get_script_run_ctx
+        r = getattr(getattr(get_script_run_ctx(suppress_warning=True), "_enqueue", None), "__self__", None)
+        return r if callable(getattr(r, HOLD_FN, None)) else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def frame_hold(on: bool) -> bool:
+    """on: a stop or a newer run asked for by Streamlit waits until frame_hold(False); it is then handled as usual. Returns
+    whether it was already on. Only for the few steps that draw the frame, and never around the password question: st.stop()
+    needs that same check to stop the page."""
+    r = _runner()
+    if r is None:
+        return False
+    try:
+        was = HOLD_FN in vars(r)
+        if on and not was:
+            setattr(r, HOLD_FN, lambda *a, **k: None)
+        elif not on and was:
+            delattr(r, HOLD_FN)
+        return was
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _open_page_msg() -> Optional[Dict[str, Any]]:
+    """In the first run of a new session: the last message of a page that is already open, or None (a page just opening)."""
+    try:
+        from streamlit.runtime.scriptrunner import get_script_run_ctx
+        states = get_script_run_ctx(suppress_warning=True).session_state._state._new_widget_state.states
+        for wid, w in list(states.items()):
+            if not str(wid).endswith("pet_station"):
+                continue
+            raw = getattr(getattr(w, "value", None), "json_value", None)
+            v = json.loads(raw) if isinstance(raw, str) and raw else None
+            if isinstance(v, dict) and v.get("cid") and v.get("tick") is not None:
+                return v
+    except Exception:  # noqa: BLE001  the answer for a page that opens is used then (the page takes only what it needs)
+        pass
+    return None
+
+
+def wake_button(st) -> None:
+    """A button nobody sees, outside the partial run: pressing it runs the whole page (see 2. above). It comes after the
+    app's frame, so the frame's place on the page is the same as before."""
+    try:
+        st.button("Reconnect", key="pet_wake")
+    except Exception as ex:  # noqa: BLE001
+        if "Rerun" in ex.__class__.__name__ or ex.__class__.__name__ == "StopException":
+            raise
 
 
 def main() -> None:
@@ -1803,6 +2322,10 @@ def main() -> None:
       [data-stale="true"], .stale-element, div[data-testid="stAppViewContainer"] * {transition: none !important;}
       [data-stale="true"], .stale-element {opacity: 1 !important;}
       [data-testid="stStatusWidget"], [data-testid="stToolbar"], [data-testid="stDecoration"] {display: none !important;}
+      /* Dec 23: the button the page presses by itself after a dropped connection (never seen), and a line instead of an empty
+         screen for the moment the page is loading */
+      .st-key-pet_wake {display: none !important;}
+      iframe[title*="pet_station"] {background: #f4f7f9 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='60'%3E%3Ctext x='180' y='34' text-anchor='middle' font-family='Segoe UI,Arial,sans-serif' font-size='17' font-weight='700' fill='%23607080'%3EPAT is opening...%3C/text%3E%3C/svg%3E") center 40% no-repeat !important;}
     </style>""", unsafe_allow_html=True)
 
     load_env_file()
@@ -1831,6 +2354,16 @@ def main() -> None:
             st.error("Incorrect password")
         st.stop()
 
+    keep_whole_run()                       # Dec 23: a frame that is still on its way to the browser is never thrown away
+    frame_hold(True)                       # Dec 23: from here to the app's frame nothing may cut the run off
+    try:
+        _page(st, components)
+    finally:
+        frame_hold(False)
+
+
+def _page(st, components) -> None:
+    """Everything after the password question: storage, sidebar and the app's frame."""
     @st.cache_resource(show_spinner=False)             # no spinner above the app: it would move the app and reload it (white screen)
     def boot():
         store, err = make_store()
@@ -1839,6 +2372,10 @@ def main() -> None:
         return store, br, err
 
     store, bridge, store_err = boot()
+    try:
+        bridge.set_names(REAL_NAMES)       # Dec 23: names changed in Secrets are used at once (the bridge lives as long as the server)
+    except Exception:  # noqa: BLE001
+        pass
     try:
         live_problem = store.problem() if hasattr(store, "problem") else None
     except Exception:  # noqa: BLE001
@@ -1857,7 +2394,7 @@ def main() -> None:
     if store_err:
         slot.error(store_err)
 
-    fe_dir, fe_build = st.cache_resource(show_spinner=False)(frontend_info)()
+    fe_dir, fe_build = st.cache_resource(show_spinner=False)(frontend_info)(files_key())
     # Dec 4: the frame's name is fixed again ("pet_station"). Dec 3 had put the version in it, but a new name changes the
     # frame's address, so after every update / reboot each open page reloaded by itself (white screen) while people were
     # working. Now an open page keeps running and shows the red "please refresh" bar (Nov 25); a page that was just opened
@@ -1874,6 +2411,7 @@ def main() -> None:
         frag(lambda: _bridge_run(st, component, bridge))()
     else:
         _bridge_run(st, component, bridge, in_fragment=False)
+    wake_button(st)
 
 
 def _sidebar(st, store, live_problem, store_err, boot) -> None:
@@ -1920,19 +2458,25 @@ def _bridge_run(st, component, bridge: "Bridge", in_fragment: bool = True) -> No
         pass
     # Steady page (Nov 17): whatever goes wrong on the server, the app's frame is always drawn (an error here would replace
     # the frame with an error box, and the browser would reload the app when it comes back).
+    back = _open_page_msg() if full and prev is None else None     # Dec 23: the page is already open (connection came back)
     try:
-        reply = bridge.reply(prev, light=full)
+        reply = bridge.reply(prev or back, light=full)
     except Exception as ex:  # noqa: BLE001
         reply = {"now": now_ms(), "ok": False, "err": f"{ex.__class__.__name__}", "store": getattr(bridge.store, "kind", "?"),
-                 "vers": None, "down": True, "synced": prev is not None, "res": {}}
+                 "vers": None, "down": True, "synced": (prev or back) is not None, "res": {}}
+    held = frame_hold(True)                # Dec 23: the frame is drawn even if the connection dropped while answering
     try:
-        value = component(reply=json_safe(reply), key="pet_station", default=None)
-    except Exception as ex:  # noqa: BLE001  never let the frame be replaced by an error box (white screen + reload)
-        if "Rerun" in ex.__class__.__name__ or ex.__class__.__name__ == "StopException":
-            raise
-        reply = {"now": now_ms(), "ok": True, "store": getattr(bridge.store, "kind", "?"), "vers": None, "down": False,
-                 "synced": prev is not None, "res": {}}
-        value = component(reply=reply, key="pet_station", default=None)
+        try:
+            value = component(reply=json_safe(reply), key="pet_station", default=None)
+        except Exception as ex:  # noqa: BLE001  never let the frame be replaced by an error box (white screen + reload)
+            if "Rerun" in ex.__class__.__name__ or ex.__class__.__name__ == "StopException":
+                raise
+            reply = {"now": now_ms(), "ok": True, "store": getattr(bridge.store, "kind", "?"), "vers": None, "down": False,
+                     "synced": (prev or back) is not None, "res": {}}
+            value = component(reply=reply, key="pet_station", default=None)
+    finally:
+        if not held:
+            frame_hold(False)
     try:
         prev, rerun = absorb(bridge, prev, value, reply)
     except Exception:  # noqa: BLE001
